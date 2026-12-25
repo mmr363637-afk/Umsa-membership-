@@ -2,9 +2,10 @@
 
 - **تاریخ اجرا:** 2026-12-25
 - **مخزن:** `mmr363637-afk/Umsa-membership-` — وضعیت `private` با `gh repo view` تأیید شد.
-- **نتیجه:** تاریخچهٔ پاک‌شده ساخته و بررسی شد و برای بازبینی روی branch جداگانهٔ
-  `arena/47eca07a-umsa-membership` قرار گرفت. **`main` هنوز force-push نشده است**
-  و تا تأیید صریح مالک دست‌نخورده می‌ماند (بخش «اقدام‌های باقی‌مانده» را ببینید).
+- **نتیجه:** تاریخچهٔ پاک‌شده ساخته و بررسی شد، روی branch جداگانهٔ
+  `arena/47eca07a-umsa-membership` برای بازبینی قرار گرفت و پس از تأیید صریح مالک
+  در 2026-12-25 («تائید میکنم») روی `main` هم اعمال شد (بخش ۶ را ببینید). تنها
+  اقدام باقی‌مانده درخواست purge از GitHub Support است (بخش ۶، بند ۳).
 - نام فایل‌های PDF در این گزارش تکرار نشده است؛ فقط هش و اندازهٔ blobها آمده تا
   نام‌ها دوباره وارد تاریخچهٔ جدید نشوند.
 
@@ -96,26 +97,25 @@ $ git rev-list --objects --all | grep -i '\.pdf$'
 - روی checkout تاریخچهٔ پاک‌شده: `npm test` → **۱۳ تست پاس شد** (۴ فایل) و
   `npm run build` موفق بود.
 
-## ۶) اقدام‌های باقی‌مانده — نیازمند تأیید صریح مالک (انجام نشده)
+## ۶) اجرا پس از تأیید مالک و اقدام باقی‌مانده
 
-1. **force-push کردن `main` هنوز انجام نشده است** و branch قدیمی
-   `arena/31373af7-umsa-membership` روی سرور هنوز دست‌نخورده است؛ پس تا این قدم‌ها
-   انجام شوند، PDFها همچنان از طریق `main` فعلی روی GitHub قابل دسترسی‌اند.
-   این branch پاک‌شده را با merge معمولی PR وارد `main` نکنید — merge معمولی
-   تاریخچه را بازنویسی نمی‌کند؛ فقط force-push تاریخچه را پاک می‌کند.
-2. بعد از تأیید مالک، از یک clone تازه:
-   ```bash
-   git clone https://github.com/mmr363637-afk/Umsa-membership-.git umsa-cleanup
-   cd umsa-cleanup
-   git fetch origin arena/47eca07a-umsa-membership
-   git checkout -B cleanup origin/arena/47eca07a-umsa-membership
-   git rev-list --objects --all | grep -i '\.pdf$'   # دوباره بررسی: باید خالی باشد
-   git push --force-with-lease=main:9251b7ec6d303f4c252d0230ad158f4454e54a68 origin HEAD:main
-   git push origin --delete arena/31373af7-umsa-membership
-   ```
-   سپس با یک clone کاملاً تازه دوباره همان grep را بزنید (باید خالی باشد) و
-   branch پاک‌سازی را هم حذف کنید. هرکس clone قبلی دارد باید از نو clone بگیرد،
-   نه pull.
+مالک در 2026-12-25 صریحاً تأیید کرد («تائید میکنم»). قبل از force-push یک backup
+دوم هم خارج از مخزن گرفته و تأیید شد:
+`/tmp/umsa-backup-pre-forcepush-20261225-183533/pre-forcepush-backup.bundle` با
+SHA-256 `3b229edf15245e421180bf6e35ec53be0aa7413ff20c76968206ff770063f1c5`.
+
+```bash
+git fetch origin
+git push --force-with-lease=main:9251b7ec6d303f4c252d0230ad158f4454e54a68 origin HEAD:main
+git push origin --delete arena/31373af7-umsa-membership
+```
+
+1. ✅ **force-push به `main` انجام شد** و branch قدیمی
+   `arena/31373af7-umsa-membership` از سرور حذف شد. merge معمولی PR هرگز انجام
+   نشد، چون تاریخچه را بازنویسی نمی‌کند؛ فقط force-push تاریخچه را پاک می‌کند.
+2. ✅ با یک clone کاملاً تازه از GitHub دوباره بررسی شد:
+   `git rev-list --objects --all | grep -i '\.pdf$'` خالی است و blobها و commitهای
+   قدیمی در آن clone وجود ندارند. هرکس clone قبلی دارد باید از نو clone بگیرد، نه pull.
 3. **محدودیت سمت GitHub:** ref سیستمی `refs/pull/1/head` روی سرور GitHub به commit
    قدیمی `ec635ea` اشاره می‌کند و با force-push معمولی لزوماً پاک نمی‌شود. بعد از
    force-push باید از GitHub Support درخواست purge کش/آبجکت‌های unreachable و این
