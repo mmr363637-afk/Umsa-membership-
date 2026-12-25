@@ -89,6 +89,7 @@ create table if not exists public.umsa_certificate_templates (
 create table if not exists public.umsa_certificates (
   id uuid primary key,
   code text not null unique,
+  letter_number text not null default '',
   activity_id uuid references public.umsa_activities(id) on delete cascade,
   member_id uuid references public.umsa_members(id) on delete set null,
   person_name text not null,
@@ -102,6 +103,14 @@ create table if not exists public.umsa_certificates (
 );
 create index if not exists umsa_certificates_activity_idx on public.umsa_certificates (activity_id);
 create index if not exists umsa_certificates_member_idx on public.umsa_certificates (member_id);
+
+-- Private certificate branding. The signature bytea is deliberately not
+-- exposed through a table grant; the RPC below checks the caller's UMSA role.
+create table if not exists public.umsa_certificate_branding (
+  id boolean primary key default true check (id),
+  secretary_signature bytea,
+  updated_at timestamptz not null default now()
+);
 
 create table if not exists public.umsa_member_records (
   id uuid primary key,
@@ -247,6 +256,7 @@ alter table public.umsa_activities enable row level security;
 alter table public.umsa_activity_people enable row level security;
 alter table public.umsa_certificate_templates enable row level security;
 alter table public.umsa_certificates enable row level security;
+alter table public.umsa_certificate_branding enable row level security;
 alter table public.umsa_member_records enable row level security;
 alter table public.umsa_membership_cards enable row level security;
 alter table public.umsa_profiles enable row level security;
@@ -431,6 +441,17 @@ create policy umsa_profiles_select on public.umsa_profiles for select to authent
 drop policy if exists umsa_profiles_update on public.umsa_profiles;
 create policy umsa_profiles_update on public.umsa_profiles for update to authenticated using (public.umsa_has_role(array['super_admin'])) with check (public.umsa_has_role(array['super_admin']));
 
+-- Private branding is available only to active UMSA roles that can view
+-- certificates. The table itself has no direct grant to anon/authenticated.
+create or replace function public.umsa_certificate_signature()
+returns text language sql stable security definer set search_path = public, pg_temp as $$
+  select case
+    when public.umsa_has_role(array['super_admin', 'secretary', 'committee_head', 'pr', 'member'])
+    then (select encode(secretary_signature, 'base64')
+          from public.umsa_certificate_branding where id = true)
+  end;
+$$;
+
 -- Public verification functions expose only the fields needed by the public
 -- pages. They do not grant anonymous access to the underlying tables.
 create or replace function public.umsa_verify_certificate(p_code text)
@@ -468,6 +489,7 @@ revoke all on public.umsa_committees, public.umsa_members, public.umsa_activitie
   public.umsa_activity_people, public.umsa_certificate_templates,
   public.umsa_certificates, public.umsa_member_records,
   public.umsa_membership_cards, public.umsa_profiles from anon;
+revoke all on public.umsa_certificate_branding from anon, authenticated;
 grant select, insert, update, delete on public.umsa_committees, public.umsa_members,
   public.umsa_activities, public.umsa_activity_people,
   public.umsa_certificate_templates, public.umsa_certificates,
@@ -497,6 +519,8 @@ grant execute on function public.umsa_member_committee(uuid) to authenticated;
 -- SECURITY DEFINER trigger owner-only rather than granting PUBLIC execute.
 revoke all on function public.umsa_handle_new_user() from public, anon, authenticated, service_role;
 
+revoke all on function public.umsa_certificate_signature() from public, anon;
+grant execute on function public.umsa_certificate_signature() to authenticated;
 revoke all on function public.umsa_verify_certificate(text) from public;
 revoke all on function public.umsa_verify_membership(text) from public;
 grant execute on function public.umsa_verify_certificate(text) to anon, authenticated;

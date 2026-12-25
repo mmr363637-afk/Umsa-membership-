@@ -71,6 +71,7 @@ describe('local data layer', () => {
     expect(updated?.person_name).toBe('نام اصلاح‌شده');
     expect(updated?.status).toBe('void');
     expect(updated?.code).toBe(certificate.code);
+    expect(updated?.letter_number).toBe(certificate.letter_number);
     await updateCertificate(certificate.id, { status: 'issued' });
     updated = loadLocalState().certificates.find((item) => item.id === certificate.id);
     expect(updated?.status).toBe('issued');
@@ -84,6 +85,7 @@ describe('local data layer', () => {
       activity_id: state.activities[0].id,
       member_id: null,
       person_name: 'کاربر آزمایشی',
+      letter_number: '49058',
       template_id: state.templates[0].id,
       recipient_type: 'participant' as const,
       role: 'شرکت‌کننده',

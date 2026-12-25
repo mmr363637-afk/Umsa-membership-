@@ -10,8 +10,6 @@ import { verifyCertificateUrl } from './supabase';
 export const CERT_W = 2480; // A4 landscape @ ~212dpi
 export const CERT_H = 1754;
 
-const TEAL = '#0E8FA8';
-
 export interface CertificateVariables {
   first_name: string;
   last_name: string;
@@ -24,7 +22,10 @@ export interface CertificateVariables {
   committee: string;
   location: string;
   code: string;
+  letter_number: string;
   membership_number: string;
+  /** Private, provisioned signature image; never a public asset URL. */
+  secretary_signature?: string;
 }
 
 export function applyVariables(text: string, vars: CertificateVariables): string {
@@ -51,6 +52,7 @@ async function ensureFonts() {
 function fontStack(family: string): string {
   if (family === 'script') return '"Great Vibes", Vazirmatn, Tahoma, cursive';
   if (family === 'sans') return 'Tahoma, sans-serif';
+  if (family === 'serif') return 'Georgia, "Times New Roman", serif';
   return 'Vazirmatn, Tahoma, sans-serif';
 }
 
@@ -83,7 +85,9 @@ function drawTextBlock(ctx: CanvasRenderingContext2D, block: TextBlock, vars: Ce
   const style = block.italic ? 'italic ' : '';
   ctx.font = `${style}${weight} ${block.font_size}px ${fontStack(block.font_family)}`;
   ctx.fillStyle = block.color;
-  ctx.direction = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
+  // English certificate blocks keep an LTR base direction even when an
+  // activity title is entered in Persian. Persian template blocks retain RTL.
+  ctx.direction = block.font_family === 'vazir' && /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
   ctx.textBaseline = 'top';
 
   const lines = wrapText(ctx, text, maxW);
@@ -104,74 +108,75 @@ function drawTextBlock(ctx: CanvasRenderingContext2D, block: TextBlock, vars: Ce
   });
 }
 
-/** Draw the built-in UMSA certificate background using the shared brand palette. */
-async function drawUmsaBackground(ctx: CanvasRenderingContext2D, W: number, H: number, dateText: string) {
-  const navy = '#16324F';
-  const coral = '#E76F51';
-  ctx.fillStyle = '#F8FAFC';
+/** Draw the supplied sample's graphics and official marks at PDF coordinates. */
+async function drawUmsaBackground(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  dateText: string,
+  footerType: 'participant' | 'executive' | 'instructor' | null,
+) {
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
 
-  // A compact header leaves the content area calm and readable.
-  ctx.fillStyle = navy;
-  ctx.fillRect(0, 0, W, H * 0.115);
-  ctx.fillStyle = TEAL;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(W * 0.48, 0);
-  ctx.lineTo(W * 0.36, H * 0.115);
-  ctx.lineTo(0, H * 0.115);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = coral;
-  ctx.fillRect(0, H * 0.115, W, 8);
+  const optionalImage = async (path: string) => {
+    try {
+      return await loadImage(assetUrl(path));
+    } catch {
+      return null;
+    }
+  };
+  const [header, geometry, topLine, bottomLine, umsa, university] = await Promise.all([
+    optionalImage('/certificates/header.png'),
+    optionalImage('/certificates/geometry.png'),
+    optionalImage('/certificates/top-line.png'),
+    optionalImage('/certificates/bottom-line.png'),
+    optionalImage('/logos/umsa.png'),
+    optionalImage('/logos/university.png'),
+  ]);
+  const draw = (
+    image: HTMLImageElement | null,
+    x: number, y: number, width: number, height: number,
+  ) => {
+    if (image) ctx.drawImage(image, (x / 100) * W, (y / 100) * H, (width / 100) * W, (height / 100) * H);
+  };
 
-  // Decorative geometry stays at the edge and never covers text or QR codes.
-  ctx.fillStyle = 'rgba(14,143,168,0.07)';
-  ctx.beginPath();
-  ctx.moveTo(W * 0.94, H * 0.18);
-  ctx.lineTo(W, H * 0.18);
-  ctx.lineTo(W, H * 0.48);
-  ctx.lineTo(W * 0.97, H * 0.39);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = TEAL;
-  ctx.fillRect(W * 0.025, H * 0.20, 6, H * 0.60);
-
-  ctx.fillStyle = navy;
-  ctx.fillRect(0, H * 0.965, W, H * 0.035);
-  ctx.fillStyle = TEAL;
-  ctx.fillRect(0, H * 0.955, W, 8);
+  // These boxes are the image placements in the supplied A4 PDF. The header
+  // asset has its baked-in sample date removed; date text is drawn separately.
+  // The full-width top strip sits behind the header artwork, as in the PDF;
+  // otherwise its red rule cuts through the date on the left side.
+  draw(topLine, -0.03, -0.04, 100.05, 4.84);
+  draw(header, -0.03, -0.04, 66.77, 17.73);
+  draw(geometry, 68.96, 42.70, 32.34, 58.97);
+  draw(bottomLine, -0.03, 95.58, 100.05, 4.54);
+  // UMSA is left of the university seal, exactly as in the sample header.
+  draw(umsa, 65.39, 5.41, 15.57, 14.87);
+  draw(university, 85.46, 5.41, 9.25, 14.87);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 ${Math.round(H * 0.032)}px Vazirmatn, Tahoma, sans-serif`;
+  ctx.font = `700 ${Math.round(H * 0.030)}px Tahoma, sans-serif`;
   ctx.textAlign = 'left';
   ctx.direction = 'ltr';
   ctx.textBaseline = 'top';
-  ctx.fillText(`DATE:${dateText}`, W * 0.04, H * 0.045);
+  ctx.fillText(`DATE:${dateText}`, W * 0.098, H * 0.027);
 
-  // Logo plates keep the official marks readable on the dark header.
-  try {
-    const [umsa, uni] = await Promise.all([
-      loadImage(assetUrl('/logos/umsa.png')),
-      loadImage(assetUrl('/logos/university.png')),
-    ]);
-    const lh = H * 0.072;
-    const uh = H * 0.082;
-    const uw = (umsa.width / umsa.height) * lh;
-    const unw = (uni.width / uni.height) * uh;
-    const gap = W * 0.012;
-    const panelX = W * 0.64;
-    const panelY = H * 0.022;
-    const panelW = uw + unw + gap + W * 0.018;
-    const panelH = H * 0.085;
-    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  if (footerType === 'participant' || footerType === 'executive') {
+    ctx.strokeStyle = '#0097B2';
+    ctx.lineWidth = Math.max(2, H * 0.0015);
     ctx.beginPath();
-    ctx.roundRect(panelX, panelY, panelW, panelH, 18);
-    ctx.fill();
-    ctx.drawImage(umsa, panelX + W * 0.009, panelY + (panelH - lh) / 2, uw, lh);
-    ctx.drawImage(uni, panelX + uw + gap + W * 0.009, panelY + (panelH - uh) / 2, unw, uh);
-  } catch {
-    // Logos are optional decoration; the certificate remains usable without them.
+    ctx.moveTo(W * 0.1294, H * 0.8600);
+    ctx.lineTo(W * 0.2935, H * 0.8610);
+    ctx.moveTo(W * 0.5007, H * 0.8460);
+    ctx.lineTo(W * 0.6690, H * 0.8470);
+    ctx.stroke();
+  } else if (footerType === 'instructor') {
+    // The instructor sample has one centered deputy signature line.
+    ctx.strokeStyle = '#0097B2';
+    ctx.lineWidth = Math.max(2, H * 0.0015);
+    ctx.beginPath();
+    ctx.moveTo(W * 0.2800, H * 0.8230);
+    ctx.lineTo(W * 0.4481, H * 0.8243);
+    ctx.stroke();
   }
 }
 
@@ -192,7 +197,15 @@ async function drawBackground(
     return;
   }
   if (template.layout.show_logos) {
-    await drawUmsaBackground(ctx, W, H, dateText);
+    await drawUmsaBackground(
+      ctx,
+      W,
+      H,
+      dateText,
+      template.is_default && (template.type === 'participant' || template.type === 'executive' || template.type === 'instructor')
+        ? template.type
+        : null,
+    );
   } else {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, W, H);
@@ -217,6 +230,26 @@ export async function renderCertificate(
 
   for (const block of template.layout.blocks) {
     drawTextBlock(ctx, block, vars, W, H);
+  }
+
+  // Only the supplied secretary signature is used, and only for the built-in
+  // default layout. The cultural deputy has a signature line in the sample;
+  // no handwritten signature is invented for that person.
+  if (
+    template.is_default
+    && (template.type === 'participant' || template.type === 'executive')
+    && template.layout.show_logos
+    && vars.secretary_signature
+  ) {
+    try {
+      const signature = await loadImage(vars.secretary_signature);
+      // Exact image rectangle from the supplied A4 PDF (126.31, 467.67)–
+      // (238.85, 580.21) points. The source is square; do not crop or stretch it.
+      ctx.drawImage(signature, W * 0.1500, H * 0.7853, W * 0.13364, H * 0.18898);
+    } catch {
+      // A missing private asset must not prevent the rest of the certificate
+      // from being exported; the printed names and signature lines remain.
+    }
   }
 
   // verification code

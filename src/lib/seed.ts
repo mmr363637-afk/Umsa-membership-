@@ -24,97 +24,72 @@ function block(partial: Partial<TextBlock> & { text: string }): TextBlock {
 
 export function defaultTemplates(): CertificateTemplate[] {
   const now = new Date().toISOString();
-  const participation: CertificateTemplate = {
-    id: uid(),
-    name: 'گواهی حضور (پیش‌فرض UMSA)',
-    type: 'participant',
-    background_url: '',
-    is_default: true,
-    created_at: now,
-    layout: {
-      orientation: 'landscape',
-      show_logos: true,
-      qr: { x: 88, y: 78, size: 9, show: true },
-      code: { x: 4, y: 90, show: true, font_size: 22, color: '#0b7285' },
-      blocks: [
-        block({ text: 'گواهی حضور', x: 6, y: 16, width: 60, font_size: 84, bold: true, color: '#0b7285', align: 'right' }),
-        block({ text: 'بدین‌وسیله گواهی می‌شود:', x: 6, y: 30, width: 60, font_size: 36, color: '#1d3557' }),
-        block({ text: '{{full_name}}', x: 6, y: 36, width: 70, font_size: 88, font_family: 'script', color: '#0e8fa8', align: 'right' }),
-        block({
-          text: 'در کارگاه «{{activity_title}}» که در تاریخ {{date}} در {{location}} توسط انجمن علمی دانشجویان پزشکی ارومیه (UMSA) برگزار شد، با موفقیت حضور یافته و دوره را به پایان رسانده است.',
-          x: 6, y: 52, width: 80, font_size: 32, color: '#1d3557',
-        }),
-        block({
-          text: 'این کارگاه با هدف ارتقای مهارت‌های بالینی و آموزش عملی شرکت‌کنندگان برگزار شد و ایشان با حضور فعال در جلسات نظری و عملی، شایستگی‌های لازم را کسب کردند.',
-          x: 6, y: 64, width: 80, font_size: 30, color: '#334155',
-        }),
-        block({ text: 'دبیر انجمن', x: 10, y: 84, width: 24, font_size: 30, bold: true, color: '#0b7285', align: 'center' }),
-        block({ text: 'معاون فرهنگی و دانشجویی', x: 40, y: 84, width: 30, font_size: 30, bold: true, color: '#0b7285', align: 'center' }),
-      ],
-    },
-  };
+  const green = '#025b40';
+  const blue = '#004aad';
 
-  const executive: CertificateTemplate = {
-    id: uid(),
-    name: 'گواهی همکاری اجرایی (پیش‌فرض UMSA)',
-    type: 'executive',
-    background_url: '',
-    is_default: true,
-    created_at: now,
+  // Coordinates follow the supplied English certificate sample. The header
+  // graphics contain no baked-in date or personal information; date, letter
+  // number and recipient name remain dynamic canvas text.
+  const secretaryBlocks = (): TextBlock[] => [
+    // The sample identifies Mahdi Mohammad Rahimi as secretary.
+    block({ text: 'Mahdi Mohammad Rahimi', x: 10.2, y: 87, width: 22, font_size: 32, font_family: 'sans', bold: true, color: blue, align: 'center' }),
+    block({ text: 'Secretary of the UMSA', x: 10.2, y: 89.7, width: 22, font_size: 30, font_family: 'sans', color: blue, align: 'center' }),
+  ];
+  const deputyBlocks = (instructor: boolean): TextBlock[] => instructor ? [
+    // The instructor sample contains only the cultural deputy block.
+    block({ text: 'Dr. Jamile amirzadeh', x: 23.5, y: 83.1, width: 25, font_size: 42, font_family: 'sans', bold: true, color: blue, align: 'center' }),
+    block({ text: 'Vice President for Culture and', x: 23.5, y: 87.25, width: 25, font_size: 30, font_family: 'sans', color: blue, align: 'center' }),
+    block({ text: 'Student Affairs', x: 23.5, y: 89.75, width: 25, font_size: 30, font_family: 'sans', color: blue, align: 'center' }),
+  ] : [
+    // Dr. Jamile amirzadeh has a printed signature line, not a fabricated signature.
+    block({ text: 'Dr. Jamile amirzadeh', x: 45.5, y: 85.3, width: 25, font_size: 42, font_family: 'sans', bold: true, color: blue, align: 'center' }),
+    block({ text: 'Vice President for Culture and', x: 45.5, y: 89.5, width: 25, font_size: 30, font_family: 'sans', color: blue, align: 'center' }),
+    block({ text: 'Student Affairs', x: 45.5, y: 92.1, width: 25, font_size: 30, font_family: 'sans', color: blue, align: 'center' }),
+  ];
+  const commonBlocks = (body: TextBlock[], type: 'participant' | 'executive' | 'instructor'): TextBlock[] => [
+    block({ text: '{{letter_number}}', x: 12, y: 9.2, width: 30, font_size: 44, font_family: 'sans', bold: true, color: '#000000', align: 'left' }),
+    block({ text: 'CERTIFICATE', x: 7, y: 19.5, width: 50, font_size: 124, font_family: 'serif', bold: true, color: green, align: 'left' }),
+    block({ text: 'O F   P A R T I C I P A T I O N', x: 7, y: 28.2, width: 55, font_size: 60, font_family: 'sans', color: green, align: 'left' }),
+    block({ text: 'This is to certify that :', x: 7, y: 35.5, width: 50, font_size: 42, font_family: 'sans', color: green, align: 'left' }),
+    block({ text: '{{full_name}}', x: 7, y: 37.5, width: 65, font_size: 112, font_family: 'script', color: blue, align: 'left' }),
+    ...body,
+    ...(type === 'instructor' ? [] : secretaryBlocks()),
+    ...deputyBlocks(type === 'instructor'),
+  ];
+  const bodyBlock = (text: string, y: number): TextBlock => block({
+    text, x: 3.3, y, width: 84, font_size: 32, font_family: 'sans', color: green, align: 'left', line_height: 1.64,
+  });
+  const makeTemplate = (
+    type: 'participant' | 'executive' | 'instructor',
+    name: string,
+    body: TextBlock[],
+  ): CertificateTemplate => ({
+    id: uid(), name, type, background_url: '', is_default: true, created_at: now,
     layout: {
-      orientation: 'landscape',
-      show_logos: true,
+      orientation: 'landscape', show_logos: true,
       qr: { x: 88, y: 78, size: 9, show: true },
-      code: { x: 4, y: 90, show: true, font_size: 22, color: '#0b7285' },
-      blocks: [
-        block({ text: 'گواهی همکاری اجرایی', x: 6, y: 16, width: 70, font_size: 76, bold: true, color: '#0b7285' }),
-        block({ text: 'بدین‌وسیله گواهی می‌شود:', x: 6, y: 30, width: 60, font_size: 36, color: '#1d3557' }),
-        block({ text: '{{full_name}}', x: 6, y: 36, width: 70, font_size: 88, font_family: 'script', color: '#0e8fa8' }),
-        block({
-          text: 'به پاس همکاری ارزشمند در برنامه‌ریزی، هماهنگی و اجرای موفق کارگاه «{{activity_title}}» که در تاریخ {{date}} در {{location}} توسط انجمن علمی دانشجویان پزشکی ارومیه (UMSA) برگزار شد، این گواهی به ایشان اعطا می‌گردد.',
-          x: 6, y: 52, width: 80, font_size: 32, color: '#1d3557',
-        }),
-        block({
-          text: 'تلاش، کار تیمی و سازماندهی مؤثر ایشان نقش مهمی در برگزاری موفق برنامه و ایجاد محیط آموزشی پربار ایفا کرد. از تعهد و تلاش ایشان در راستای آموزش پزشکی و توسعه دانشجویان صمیمانه قدردانی می‌شود.',
-          x: 6, y: 66, width: 80, font_size: 30, color: '#334155',
-        }),
-        block({ text: 'دبیر انجمن', x: 10, y: 84, width: 24, font_size: 30, bold: true, color: '#0b7285', align: 'center' }),
-        block({ text: 'معاون فرهنگی و دانشجویی', x: 40, y: 84, width: 30, font_size: 30, bold: true, color: '#0b7285', align: 'center' }),
-      ],
+      code: { x: 4, y: 93, show: true, font_size: 20, color: '#0b7285' },
+      blocks: commonBlocks(body, type),
     },
-  };
+  });
 
-  const instructor: CertificateTemplate = {
-    id: uid(),
-    name: 'گواهی تدریس (پیش‌فرض UMSA)',
-    type: 'instructor',
-    background_url: '',
-    is_default: true,
-    created_at: now,
-    layout: {
-      orientation: 'landscape',
-      show_logos: true,
-      qr: { x: 88, y: 78, size: 9, show: true },
-      code: { x: 4, y: 90, show: true, font_size: 22, color: '#0b7285' },
-      blocks: [
-        block({ text: 'گواهی تدریس', x: 6, y: 16, width: 60, font_size: 84, bold: true, color: '#0b7285' }),
-        block({ text: 'بدین‌وسیله گواهی می‌شود:', x: 6, y: 30, width: 60, font_size: 36, color: '#1d3557' }),
-        block({ text: '{{full_name}}', x: 6, y: 36, width: 70, font_size: 88, font_family: 'script', color: '#0e8fa8' }),
-        block({
-          text: 'به پاس تدریس و آموزش در کارگاه «{{activity_title}}» که در تاریخ {{date}} در {{location}} توسط انجمن علمی دانشجویان پزشکی ارومیه (UMSA) برگزار شد، این گواهی به ایشان اعطا می‌گردد.',
-          x: 6, y: 52, width: 80, font_size: 32, color: '#1d3557',
-        }),
-        block({
-          text: 'آموزش جامع نظری و عملی ایشان نقش بسزایی در موفقیت برنامه داشت. از تخصص، حرفه‌ای‌گرایی و تعهد ایشان به آموزش مبتنی بر شواهد صمیمانه قدردانی می‌شود.',
-          x: 6, y: 66, width: 80, font_size: 30, color: '#334155',
-        }),
-        block({ text: 'دبیر انجمن', x: 10, y: 84, width: 24, font_size: 30, bold: true, color: '#0b7285', align: 'center' }),
-        block({ text: 'معاون فرهنگی و دانشجویی', x: 40, y: 84, width: 30, font_size: 30, bold: true, color: '#0b7285', align: 'center' }),
-      ],
-    },
-  };
-
-  return [participation, executive, instructor];
+  return [
+    makeTemplate('participant', 'گواهی حضور (پیش‌فرض UMSA)', [
+      bodyBlock('has successfully participated in the {{activity_title}}, organized by UMSA.', 52),
+      bodyBlock('This workshop provided comprehensive theoretical and practical training on the components, organization, and clinical applications of the emergency crash cart. Participants gained essential knowledge of emergency medications, airway management equipment, resuscitation supplies, and the appropriate use of critical care tools during medical emergencies. Through active participation, they developed a stronger understanding of emergency preparedness and patient management in critical situations.', 62),
+      bodyBlock('We commend their dedication to professional development, clinical competence, and excellence in patient care.', 78.45),
+    ]),
+    makeTemplate('executive', 'گواهی همکاری اجرایی (پیش‌فرض UMSA)', [
+      bodyBlock('This certificate is presented in appreciation of valuable contributions to the planning, coordination, and successful execution of the {{activity_title}}, organized by UMSA.', 52),
+      bodyBlock('Through dedication, teamwork, and effective organization, the recipient played an important role in facilitating both the educational and practical components of the workshop. Their efforts contributed significantly to creating a productive learning environment and ensuring the successful delivery of the program.', 62),
+      bodyBlock('We sincerely appreciate their commitment to medical education, student development, and academic excellence.', 75.18),
+    ]),
+    makeTemplate('instructor', 'گواهی تدریس (پیش‌فرض UMSA)', [
+      bodyBlock('This certificate is proudly presented for serving as an instructor in the {{activity_title}}, organized by UMSA.', 52),
+      bodyBlock('Through expert instruction, practical demonstration, and professional guidance, the instructor contributed significantly to participants\' understanding of emergency crash cart organization, emergency medications, resuscitation equipment, and essential clinical procedures used in critical care settings. Their knowledge, dedication, and commitment to high-quality medical education played a vital role in the success of this workshop.', 62),
+      bodyBlock('We express our sincere appreciation for their valuable contribution to the training and development of future healthcare professionals.', 75.18),
+    ]),
+  ];
 }
 
 export const DEMO_COMMITTEES = [
@@ -229,6 +204,7 @@ export function buildSeedState(): DbState {
     {
       id: uid(),
       code: genCode(),
+      letter_number: '49055',
       activity_id: activities[0].id,
       member_id: members[1].id,
       person_name: 'منیره خدایی',
@@ -243,6 +219,7 @@ export function buildSeedState(): DbState {
     {
       id: uid(),
       code: genCode(),
+      letter_number: '49056',
       activity_id: activities[1].id,
       member_id: members[0].id,
       person_name: 'مهدی محمد رحیمی',
@@ -257,6 +234,7 @@ export function buildSeedState(): DbState {
     {
       id: uid(),
       code: genCode(),
+      letter_number: '49057',
       activity_id: activities[2].id,
       member_id: null,
       person_name: 'Dr. Parivash Karimi',

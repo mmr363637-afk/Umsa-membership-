@@ -87,7 +87,7 @@ export interface TextBlock {
   y: number; // percent of canvas height (0-100)
   width: number; // percent of canvas width
   font_size: number; // px at base canvas scale
-  font_family: string; // 'vazir' | 'script' | 'sans'
+  font_family: string; // 'vazir' | 'script' | 'sans' | 'serif'
   color: string;
   bold: boolean;
   italic: boolean;
@@ -115,7 +115,8 @@ export interface CertificateTemplate {
 
 export interface Certificate {
   id: string;
-  code: string; // verification code (unique)
+  code: string; // verification code (unique), used by QR; not the letter number
+  letter_number: string; // official letter number printed at the top of the certificate
   activity_id: string | null;
   member_id: string | null;
   person_name: string;
@@ -215,5 +216,6 @@ export const CERTIFICATE_VARIABLES = [
   { key: 'committee', label: 'کمیته برگزارکننده' },
   { key: 'location', label: 'محل برگزاری' },
   { key: 'code', label: 'کد اعتبارسنجی' },
+  { key: 'letter_number', label: 'شمارهٔ نامه' },
   { key: 'membership_number', label: 'شماره عضویت' },
 ] as const;
