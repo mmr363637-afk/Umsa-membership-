@@ -9,6 +9,7 @@ export default function Register() {
   const { profile } = useAuthStore();
   const navigate = useNavigate();
   const [fullName, setFullName] = useState('');
+  const [studentNumber, setStudentNumber] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -19,7 +20,7 @@ export default function Register() {
     e.preventDefault();
     setLoading(true);
     try {
-      await signUp(email.trim(), password, fullName.trim());
+      await signUp(email.trim(), password, fullName.trim(), studentNumber.trim());
       toast('ثبت‌نام با موفقیت انجام شد');
       navigate('/');
     } catch (err) {
@@ -51,6 +52,16 @@ export default function Register() {
           <div className="space-y-4">
             <Field label="نام و نام خانوادگی">
               <Input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="مثال: مهدی محمد رحیمی" />
+            </Field>
+            <Field label="شماره دانشجویی" hint="با همین شماره می‌توانید بعداً وارد شوید">
+              <Input
+                required
+                value={studentNumber}
+                onChange={(e) => setStudentNumber(e.target.value)}
+                placeholder="مثال: ۹۹۱۲۳۴۵"
+                inputMode="numeric"
+                dir="auto"
+              />
             </Field>
             <Field label="ایمیل">
               <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="example@umsa.ir" dir="ltr" className="text-left" />

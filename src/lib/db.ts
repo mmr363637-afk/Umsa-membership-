@@ -64,7 +64,7 @@ export class EmailConfirmationRequiredError extends Error {
 export function authErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (/invalid login credentials/i.test(message)) {
-    return 'ایمیل/شماره دانشجویی یا رمز عبور نادرست است. اگر تازه ثبت‌نام کرده‌اید، ایمیل خود را تأیید کنید.';
+    return 'ایمیل/شماره دانشجویی یا رمز عبور نادرست است.';
   }
   if (/email not confirmed/i.test(message)) {
     return 'ایمیل شما هنوز تأیید نشده است. ایمیل تأیید را بررسی کنید و سپس تلاش کنید.';
@@ -183,45 +183,96 @@ export async function signIn(identifier: string, password: string): Promise<Sess
   return { profile, email: profile.email };
 }
 
-export async function signUp(email: string, password: string, fullName: string): Promise<SessionUser> {
+export async function signUp(
+  email: string,
+  password: string,
+  fullName: string,
+  studentNumber: string,
+): Promise<SessionUser> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedFullName = fullName.trim();
+  const normalizedStudentNumber = normalizeStudentNumber(studentNumber);
+  if (!normalizedEmail || !normalizedFullName || !normalizedStudentNumber) {
+    throw new Error('نام، ایمیل و شماره دانشجویی را تکمیل کنید.');
+  }
+
   const sb = getSupabase();
   if (sb) {
     const { data, error } = await sb.auth.signUp({
-      email,
+      email: normalizedEmail,
       password,
-      options: { data: { full_name: fullName, app: 'umsa' }, emailRedirectTo: siteUrl() },
+      options: {
+        data: {
+          full_name: normalizedFullName,
+          app: 'umsa',
+          student_number: normalizedStudentNumber,
+        },
+        emailRedirectTo: siteUrl(),
+      },
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (isDuplicateError(error)) {
+        throw new Error('این ایمیل یا شماره دانشجویی قبلاً ثبت شده است.');
+      }
+      throw new Error(error.message);
+    }
     if (!data.user) throw new Error('ثبت‌نام انجام نشد؛ لطفاً دوباره تلاش کنید.');
     if (!data.session) throw new EmailConfirmationRequiredError();
     const profile = await fetchProfileById(data.user.id);
     if (!profile) throw new Error('پروفایل کاربری ساخته نشد. با مدیر سیستم تماس بگیرید.');
     if (profile.role === 'super_admin') await ensureBaseData();
-    return { profile, email: data.user.email ?? email };
+    return { profile, email: data.user.email ?? normalizedEmail };
   }
+
   const state = loadLocalState();
-  if (state.profiles.some((p) => p.email.toLowerCase() === email.toLowerCase())) {
+  if (state.profiles.some((p) => p.email.toLowerCase() === normalizedEmail)) {
     throw new Error('این ایمیل قبلاً ثبت شده است.');
   }
+  if (state.members.some((m) => normalizeStudentNumber(m.student_number) === normalizedStudentNumber)) {
+    throw new Error('این شماره دانشجویی قبلاً ثبت شده است.');
+  }
+
   const isFirst = state.profiles.length === 0;
+  const now = new Date().toISOString();
+  const nameParts = normalizedFullName.split(/\s+/);
+  const firstName = nameParts.shift() ?? '';
+  const lastName = nameParts.join(' ');
+  const member: Member = {
+    id: uid(),
+    first_name: firstName,
+    last_name: lastName,
+    student_number: normalizedStudentNumber,
+    membership_number: '',
+    entry_year: '',
+    phone: '',
+    email: normalizedEmail,
+    avatar_url: '',
+    committee_id: null,
+    position: '',
+    is_active: true,
+    bio: '',
+    created_at: now,
+    updated_at: now,
+  };
   const profile: Profile = {
     id: uid(),
-    email,
-    full_name: fullName,
+    email: normalizedEmail,
+    full_name: normalizedFullName,
     role: isFirst ? 'super_admin' : 'member',
     committee_id: null,
-    member_id: null,
+    member_id: member.id,
     is_active: true,
-    created_at: new Date().toISOString(),
+    created_at: now,
   };
   updateLocalState((s) => {
+    s.members.push(member);
     s.profiles.push(profile);
   });
   if (isFirst) await ensureBaseData();
-  saveLocalPassword(email, password);
+  saveLocalPassword(normalizedEmail, password);
   localStorage.removeItem(LOCAL_EMPTY_KEY);
-  localStorage.setItem(LOCAL_SESSION_KEY, email.toLowerCase());
-  return { profile, email };
+  localStorage.setItem(LOCAL_SESSION_KEY, normalizedEmail);
+  return { profile, email: normalizedEmail };
 }
 
 export async function signOut(): Promise<void> {
@@ -436,7 +487,8 @@ export async function createMember(input: NewMember, id = uid()): Promise<Member
   const row: Member = { ...input, id, created_at: now, updated_at: now };
   if (!sb) {
     const state = loadLocalState();
-    if ((row.student_number && state.members.some((m) => m.student_number === row.student_number)) ||
+    const studentNumber = normalizeStudentNumber(row.student_number);
+    if ((studentNumber && state.members.some((m) => normalizeStudentNumber(m.student_number) === studentNumber)) ||
         (row.membership_number && state.members.some((m) => m.membership_number === row.membership_number))) {
       throw new Error('شماره دانشجویی یا شماره عضویت تکراری است.');
     }
@@ -485,19 +537,22 @@ export async function deleteMember(id: string): Promise<void> {
 
 export async function importMembers(rows: NewMember[]): Promise<{ inserted: number; skipped: number }> {
   const existing = await listMembers();
-  const existingStudentNumbers = new Set(existing.map((m) => m.student_number).filter(Boolean));
+  const existingStudentNumbers = new Set(
+    existing.map((m) => normalizeStudentNumber(m.student_number)).filter(Boolean),
+  );
   const existingMembershipNumbers = new Set(existing.map((m) => m.membership_number).filter(Boolean));
   let inserted = 0;
   let skipped = 0;
   for (const row of rows) {
-    if ((row.student_number && existingStudentNumbers.has(row.student_number)) ||
+    const studentNumber = normalizeStudentNumber(row.student_number);
+    if ((studentNumber && existingStudentNumbers.has(studentNumber)) ||
         (row.membership_number && existingMembershipNumbers.has(row.membership_number))) {
       skipped++;
       continue;
     }
     try {
       await createMember(row);
-      if (row.student_number) existingStudentNumbers.add(row.student_number);
+      if (studentNumber) existingStudentNumbers.add(studentNumber);
       if (row.membership_number) existingMembershipNumbers.add(row.membership_number);
       inserted++;
     } catch (error) {
