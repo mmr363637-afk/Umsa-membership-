@@ -9,7 +9,7 @@ import { can } from '../lib/permissions';
 
 const EMPTY_STATE: DbState = {
   committees: [], members: [], activities: [], activity_people: [], templates: [],
-  certificates: [], records: [], cards: [], profiles: [],
+  certificates: [], records: [], cards: [], profiles: [], card_requests: [], messages: [],
 };
 
 export default function Settings() {

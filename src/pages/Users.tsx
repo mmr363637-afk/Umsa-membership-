@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { Badge, Button, EmptyState, Field, Input, Modal, Select, Spinner, toast } from '../components/ui';
-import { createLocalUser, listCommittees, listMembers, listProfiles, updateProfile } from '../lib/db';
+import { createLocalUser, listCommittees, listMembers, listProfiles, updateMember, updateProfile } from '../lib/db';
 import type { Committee, Member, Profile, Role } from '../lib/types';
 import { ROLE_LABELS } from '../lib/types';
 import { useAuthStore } from '../store/authStore';
@@ -22,7 +22,8 @@ export default function Users() {
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Profile | null>(null);
-  const [form, setForm] = useState({ email: '', password: '', full_name: '', role: 'member' as Role, committee_id: '', member_id: '' });
+  const [form, setForm] = useState({ email: '', password: '', full_name: '', role: 'member' as Role, committee_id: '', member_id: '', position: '' });
+  const [position, setPosition] = useState('');
   const [saving, setSaving] = useState(false);
 
   const load = async () => {
@@ -57,9 +58,10 @@ export default function Users() {
         form.committee_id || null,
         form.member_id || null,
       );
+      if (form.member_id) await updateMember(form.member_id, { position: form.position.trim() });
       toast('کاربر ساخته شد');
       setCreateOpen(false);
-      setForm({ email: '', password: '', full_name: '', role: 'member', committee_id: '', member_id: '' });
+      setForm({ email: '', password: '', full_name: '', role: 'member', committee_id: '', member_id: '', position: '' });
       load();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در ساخت کاربر', 'error');
@@ -78,6 +80,7 @@ export default function Users() {
         member_id: editTarget.member_id,
         is_active: editTarget.is_active,
       });
+      if (editTarget.member_id) await updateMember(editTarget.member_id, { position: position.trim() });
       toast('کاربر به‌روزرسانی شد');
       setEditTarget(null);
       load();
@@ -86,6 +89,11 @@ export default function Users() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const openEdit = (p: Profile) => {
+    setEditTarget({ ...p });
+    setPosition(members.find((member) => member.id === p.member_id)?.position ?? '');
   };
 
   if (loading) return <div className="flex justify-center py-20"><Spinner /></div>;
@@ -111,6 +119,7 @@ export default function Users() {
                 <th className="px-4 py-3 font-medium">ایمیل</th>
                 <th className="px-4 py-3 font-medium">سطح دسترسی</th>
                 <th className="px-4 py-3 font-medium">کمیته</th>
+                <th className="px-4 py-3 font-medium">سمت عضو</th>
                 <th className="px-4 py-3 font-medium">وضعیت</th>
                 <th className="px-4 py-3 font-medium">عملیات</th>
               </tr>
@@ -124,10 +133,11 @@ export default function Users() {
                     <td className="px-4 py-3 font-mono text-xs text-slate-600" dir="ltr">{p.email}</td>
                     <td className="px-4 py-3"><Badge color={ROLE_COLORS[p.role]}>{ROLE_LABELS[p.role]}</Badge></td>
                     <td className="px-4 py-3 text-slate-600">{committee ? committee.name : '—'}</td>
+                    <td className="px-4 py-3 text-slate-600">{members.find((member) => member.id === p.member_id)?.position || '—'}</td>
                     <td className="px-4 py-3"><Badge color={p.is_active ? '#059669' : '#94a3b8'}>{p.is_active ? 'فعال' : 'غیرفعال'}</Badge></td>
                     <td className="px-4 py-3">
                       <button
-                        onClick={() => setEditTarget({ ...p })}
+                        onClick={() => openEdit(p)}
                         disabled={p.id === current?.id}
                         className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-umsa-teal disabled:opacity-40"
                         title="ویرایش"
@@ -178,6 +188,9 @@ export default function Users() {
               ))}
             </Select>
           </Field>
+          <Field label="سمت عضو متصل" hint="سمت فقط برای پرونده عضو متصل ذخیره می‌شود.">
+            <Input value={form.position} disabled={!form.member_id} onChange={(e) => setForm({ ...form, position: e.target.value })} placeholder="مثال: دبیر کمیته" />
+          </Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>انصراف</Button>
             <Button type="submit" loading={saving}>ساخت کاربر</Button>
@@ -208,12 +221,19 @@ export default function Users() {
               </Select>
             </Field>
             <Field label="اتصال به عضو">
-              <Select value={editTarget.member_id ?? ''} onChange={(e) => setEditTarget({ ...editTarget, member_id: e.target.value || null })}>
+              <Select value={editTarget.member_id ?? ''} onChange={(e) => {
+                const memberId = e.target.value || null;
+                setEditTarget({ ...editTarget, member_id: memberId });
+                setPosition(members.find((member) => member.id === memberId)?.position ?? '');
+              }}>
                 <option value="">بدون اتصال</option>
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>{m.first_name} {m.last_name}</option>
                 ))}
               </Select>
+            </Field>
+            <Field label="سمت عضو متصل" hint="سمت پرونده عضو متصل توسط مدیر ویرایش می‌شود.">
+              <Input value={position} disabled={!editTarget.member_id} onChange={(e) => setPosition(e.target.value)} placeholder="مثال: مسئول کمیته" />
             </Field>
             <label className="flex items-center gap-2 text-sm text-slate-600">
               <input

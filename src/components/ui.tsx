@@ -248,6 +248,32 @@ export function EmptyState({ title, description, action }: { title: string; desc
   );
 }
 
+export function PrivateImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const [resolvedSrc, setResolvedSrc] = useState(() => src && !isStorageImage(src) ? src : '');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    if (!src) {
+      setResolvedSrc('');
+      return () => { active = false; };
+    }
+    if (!isStorageImage(src)) {
+      setResolvedSrc(src);
+      return () => { active = false; };
+    }
+    setResolvedSrc('');
+    resolveImageSource(src)
+      .then((url) => { if (active) setResolvedSrc(url); })
+      .catch(() => { if (active) { setResolvedSrc(''); setFailed(true); } });
+    return () => { active = false; };
+  }, [src]);
+  if (!resolvedSrc) {
+    return <div className={clsx('flex items-center justify-center bg-slate-100 text-xs text-slate-400', className)}>{failed ? 'تصویر در دسترس نیست' : 'در حال بارگذاری…'}</div>;
+  }
+  return <img src={resolvedSrc} alt={alt} className={className} loading="lazy" onError={() => { setResolvedSrc(''); setFailed(true); }} />;
+}
+
 export function Avatar({ name, src, size = 'md' }: { name: string; src?: string; size?: 'sm' | 'md' | 'lg' }) {
   const sizes = { sm: 'h-8 w-8 text-xs', md: 'h-10 w-10 text-sm', lg: 'h-20 w-20 text-2xl' };
   const [resolvedSrc, setResolvedSrc] = useState(() => src && !isStorageImage(src) ? src : '');

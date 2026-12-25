@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowRight, Award, CalendarDays, CreditCard, FileText, Plus, Trash2 } from 'lucide-react';
-import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner, toast } from '../components/ui';
-import { addRecord, deleteRecord, getMember, issueCard, listActivities, listActivityPeople, listCertificates, listCommittees, listRecords, updateMember } from '../lib/db';
+import { ArrowRight, Award, CalendarDays, CreditCard, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, toast } from '../components/ui';
+import { addRecord, createCardRequest, deleteRecord, getMember, issueCard, listActivities, listActivityPeople, listCertificates, listCommittees, listRecords, updateMember, updateOwnMember } from '../lib/db';
 import type { Activity, Certificate, Committee, Member, MemberRecord } from '../lib/types';
 import { RECIPIENT_TYPE_LABELS as RTL } from '../lib/types';
 import { isoDateLocal, toFaDigits, toJalali, todayIso } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
 import { can, canViewMember } from '../lib/permissions';
+import { uploadImage } from '../lib/storage';
 
 export default function MemberProfile({ memberId }: { memberId?: string }) {
   const params = useParams<{ id: string }>();
   const id = memberId ?? params.id;
-  const { profile } = useAuthStore();
+  const { profile, setProfile } = useAuthStore();
   const canManage = can(profile, 'members.manage');
   const [member, setMember] = useState<Member | null>(null);
   const [committee, setCommittee] = useState<Committee | null>(null);
@@ -24,6 +25,16 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
   const [recordForm, setRecordForm] = useState({ type: 'participant' as MemberRecord['type'], note: '', date: '' });
   const [saving, setSaving] = useState(false);
   const [cardBusy, setCardBusy] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [editForm, setEditForm] = useState({
+    first_name: '', last_name: '', student_number: '', entry_year: '',
+    phone: '', email: '', bio: '',
+  });
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [requestNote, setRequestNote] = useState('');
+  const [requestSaving, setRequestSaving] = useState(false);
 
   const load = async () => {
     if (!id) return;
@@ -117,6 +128,72 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
     }
   };
 
+  const isOwnProfile = profile?.role === 'member' && profile.member_id === member.id;
+
+  const openEditor = () => {
+    setEditForm({
+      first_name: member.first_name,
+      last_name: member.last_name,
+      student_number: member.student_number,
+      entry_year: member.entry_year,
+      phone: member.phone,
+      email: member.email,
+      bio: member.bio,
+    });
+    setAvatarFile(null);
+    setEditOpen(true);
+  };
+
+  const saveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwnProfile) return;
+    setEditSaving(true);
+    try {
+      const patchWithoutAvatar = {
+        first_name: editForm.first_name.trim(),
+        last_name: editForm.last_name.trim(),
+        student_number: editForm.student_number.trim(),
+        entry_year: editForm.entry_year.trim(),
+        phone: editForm.phone.trim(),
+        email: editForm.email.trim(),
+        bio: editForm.bio.trim(),
+      };
+      if (!patchWithoutAvatar.first_name || !patchWithoutAvatar.last_name || !patchWithoutAvatar.student_number) {
+        throw new Error('نام، نام خانوادگی و شماره دانشجویی الزامی هستند.');
+      }
+      const avatarUrl = avatarFile
+        ? await uploadImage(avatarFile, 'avatars', { memberId: member.id, committeeId: member.committee_id })
+        : null;
+      const patch = avatarUrl ? { ...patchWithoutAvatar, avatar_url: avatarUrl } : patchWithoutAvatar;
+      await updateOwnMember(member.id, patch);
+      if (profile) setProfile({ ...profile, full_name: `${patch.first_name} ${patch.last_name}` });
+      toast('اطلاعات شخصی شما به‌روزرسانی شد');
+      setEditOpen(false);
+      setAvatarFile(null);
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'خطا در ذخیره اطلاعات', 'error');
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const submitCardRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwnProfile) return;
+    setRequestSaving(true);
+    try {
+      await createCardRequest({ member_id: member.id, note: requestNote });
+      toast('درخواست کارت عضویت ثبت شد و برای بررسی مدیر ارسال شد.');
+      setRequestOpen(false);
+      setRequestNote('');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'خطا در ثبت درخواست', 'error');
+    } finally {
+      setRequestSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <Link to="/members" className="inline-flex items-center gap-1 text-sm font-medium text-umsa-teal hover:underline">
@@ -134,6 +211,11 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
               {committee && <Badge color={committee.color}>{committee.name} — {committee.name_fa}</Badge>}
             </div>
             <p className="mt-1 text-sm text-slate-500">{member.position || 'بدون سمت'}</p>
+            {isOwnProfile && (
+              <p className="mt-2 text-xs leading-5 text-slate-400">
+                کد عضویت، کمیته، سمت و وضعیت فعال توسط مدیر انجمن مدیریت می‌شود.
+              </p>
+            )}
             <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
               <div><span className="text-slate-400">شماره دانشجویی: </span><span className="font-medium text-slate-700">{member.student_number || '—'}</span></div>
               <div><span className="text-slate-400">شماره عضویت: </span><span className="font-mono text-xs font-medium text-slate-700" dir="ltr">{member.membership_number || '—'}</span></div>
@@ -142,6 +224,13 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
             </div>
             {member.bio && <p className="mt-3 text-sm leading-7 text-slate-600">{member.bio}</p>}
           </div>
+          {isOwnProfile && (
+            <div className="flex flex-col gap-2">
+              <Button variant="secondary" size="sm" onClick={openEditor}><Pencil className="h-4 w-4" /> ویرایش اطلاعات</Button>
+              <Button variant="secondary" size="sm" onClick={() => setRequestOpen(true)}><CreditCard className="h-4 w-4" /> درخواست کارت عضویت</Button>
+              <Link to="/messages"><Button variant="ghost" size="sm">پیام با مدیر انجمن</Button></Link>
+            </div>
+          )}
           {canManage && (
             <div className="flex flex-col gap-2">
               <Button variant="secondary" size="sm" onClick={toggleActive}>
@@ -228,6 +317,53 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
           </div>
         </Card>
       </div>
+
+      {/* Own-profile editor: only personal fields are sent to updateOwnMember. */}
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="ویرایش اطلاعات شخصی" wide>
+        <form onSubmit={saveProfile} className="space-y-4">
+          <div className="flex items-center gap-4 rounded-lg bg-slate-50 p-4">
+            <Avatar name={`${editForm.first_name} ${editForm.last_name}`} src={member.avatar_url} size="lg" />
+            <div>
+              <div className="text-sm font-bold text-slate-700">عکس پروفایل</div>
+              <p className="mt-1 text-xs leading-5 text-slate-500">JPG یا PNG، حداکثر ۵ مگابایت</p>
+              <input
+                type="file"
+                accept="image/jpeg,image/png"
+                className="mt-2 block w-full text-xs"
+                onChange={(e) => setAvatarFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="نام *"><Input required value={editForm.first_name} onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })} /></Field>
+            <Field label="نام خانوادگی *"><Input required value={editForm.last_name} onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })} /></Field>
+            <Field label="شماره دانشجویی *"><Input required dir="ltr" value={editForm.student_number} onChange={(e) => setEditForm({ ...editForm, student_number: e.target.value })} /></Field>
+            <Field label="سال ورود"><Input dir="ltr" value={editForm.entry_year} onChange={(e) => setEditForm({ ...editForm, entry_year: e.target.value })} /></Field>
+            <Field label="شماره تماس"><Input dir="ltr" value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} /></Field>
+            <Field label="ایمیل تماس"><Input type="email" dir="ltr" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} /></Field>
+          </div>
+          <Field label="درباره من"><Textarea maxLength={2000} value={editForm.bio} onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })} placeholder="خلاصه‌ای از علاقه‌مندی‌ها و سوابق شما" /></Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setEditOpen(false)}>انصراف</Button>
+            <Button type="submit" loading={editSaving}>ذخیره تغییرات</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={requestOpen} onClose={() => setRequestOpen(false)} title="درخواست کارت عضویت">
+        <form onSubmit={submitCardRequest} className="space-y-4">
+          <p className="text-sm leading-7 text-slate-600">
+            درخواست شما پس از بررسی مدیر با وضعیت «در انتظار»، «تأییدشده» یا «ردشده» ثبت می‌شود. برای پیگیری می‌توانید از بخش پیام‌ها با مدیر گفت‌وگو کنید.
+          </p>
+          <Field label="توضیح برای مدیر (اختیاری)">
+            <Textarea maxLength={1000} value={requestNote} onChange={(e) => setRequestNote(e.target.value)} placeholder="مثال: برای شرکت در برنامه‌ی بعدی به کارت نیاز دارم" />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setRequestOpen(false)}>انصراف</Button>
+            <Button type="submit" loading={requestSaving}>ثبت درخواست</Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Add record modal */}
       <Modal open={recordOpen} onClose={() => setRecordOpen(false)} title="ثبت سابقه فعالیت">

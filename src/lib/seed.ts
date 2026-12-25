@@ -101,7 +101,7 @@ export const DEMO_COMMITTEES = [
   { name: 'PR', name_fa: 'روابط عمومی', color: '#FF6B57', description: 'کارگروه روابط عمومی انجمن' },
   { name: 'SPARKS', name_fa: 'کارگروه SPARK', color: '#714DFF', description: 'کارگروه SPARK — UMSA Working Group' },
   { name: 'CAPACITY', name_fa: 'کارگروه ظرفیت‌سازی', color: '#1E9E6B', description: 'کارگروه Capacity Building — UMSA Working Group' },
-  { name: 'PUB', name_fa: 'نشریه انجمن', color: '#0B1C30', description: 'نشریه علمی انجمن (Avicenna)' },
+  { name: 'AVECINA', name_fa: 'نشریه AVECINA', color: '#0B1C30', description: 'نشریه علمی انجمن (AVECINA)' },
 ];
 
 const DEMO_MEMBERS: Array<[string, string, string, string, string, string]> = [
@@ -275,7 +275,10 @@ export function buildSeedState(): DbState {
     { id: uid(), email: 'member@umsa.ir', full_name: 'منیره خدایی', role: 'member' as const, committee_id: committees[0].id, member_id: members[1].id, is_active: true, created_at: now },
   ];
 
-  return { committees, members, activities, activity_people, templates, certificates, records, cards, profiles };
+  return {
+    committees, members, activities, activity_people, templates, certificates,
+    records, cards, profiles, card_requests: [], messages: [],
+  };
 }
 
 export const DEMO_PASSWORDS: Record<string, string> = {

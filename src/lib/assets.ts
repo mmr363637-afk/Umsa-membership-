@@ -20,8 +20,8 @@ export interface CommitteeBrand {
 
 /**
  * Drive artwork and card-palette candidates, separate from the old concept
- * SVGs. Only SCOPH, SCORA, SCORP and PUB mappings were explicitly confirmed
- * by the owner; the remaining mappings still require owner confirmation.
+ * SVGs. Only SCOPH, SCORA, SCORP and AVECINA (formerly PUB) mappings were
+ * explicitly confirmed by the owner; other mappings still require confirmation.
  */
 const COMMITTEE_BRANDS: Record<string, CommitteeBrand> = {
   SCOME: { color: '#101175', header: '#101175', body: '#797DD5', headerText: '#FFFFFF', subtitle: 'Medical education' },
@@ -32,11 +32,11 @@ const COMMITTEE_BRANDS: Record<string, CommitteeBrand> = {
   PR: { color: '#FF6B57', header: '#174060', body: '#FDE5E1', headerText: '#FFFFFF', subtitle: 'Public relations' },
   SPARKS: { color: '#714DFF', header: '#174060', body: '#E9E4FF', headerText: '#FFFFFF', subtitle: 'UMSA working group' },
   CAPACITY: { color: '#1E9E6B', header: '#174060', body: '#DFF3E9', headerText: '#FFFFFF', subtitle: 'Capacity building' },
-  PUB: { color: '#0B1C30', header: '#0B1C30', body: '#E5EAF0', headerText: '#FFFFFF', subtitle: 'UMSA publication' },
+  AVECINA: { color: '#0B1C30', header: '#0B1C30', body: '#E5EAF0', headerText: '#FFFFFF', subtitle: 'UMSA publication' },
 };
 
-// Candidate Drive paths. SCOPH, SCORA, SCORP and PUB are the explicitly
-// confirmed mappings; all other entries remain pending owner confirmation.
+// Candidate Drive paths. SCOPH, SCORA, SCORP and AVECINA (formerly PUB) are
+// the explicitly confirmed mappings; all other entries remain pending confirmation.
 const COMMITTEE_LOGO_PATHS: Record<string, string> = {
   SCOME: '/logos/committees/scome.png',
   SCOPH: '/logos/committees/scoph.png',
@@ -46,7 +46,7 @@ const COMMITTEE_LOGO_PATHS: Record<string, string> = {
   PR: '/logos/committees/pr.png',
   SPARKS: '/logos/committees/sparks.png',
   CAPACITY: '/logos/committees/capacity.png',
-  PUB: '/logos/committees/pub.png',
+  AVECINA: '/logos/committees/avecina.png', // pub.png remains only a legacy asset alias.
 };
 
 // Accept the codes stored by the app as well as the labels printed on the
@@ -59,9 +59,11 @@ const COMMITTEE_ALIASES: Record<string, string> = {
   CB: 'CAPACITY',
   PUBLIC: 'PR',
   PUBLICRELATIONS: 'PR',
-  PUBLICATION: 'PUB',
-  PUBLICATIONS: 'PUB',
-  PUBLISHING: 'PUB',
+  PUB: 'AVECINA',
+  AVECINA: 'AVECINA',
+  PUBLICATION: 'AVECINA',
+  PUBLICATIONS: 'AVECINA',
+  PUBLISHING: 'AVECINA',
 };
 
 function normalizeCode(value: string): string {

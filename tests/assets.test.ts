@@ -4,7 +4,7 @@ import { buildSeedState } from '../src/lib/seed';
 
 describe('official committee artwork', () => {
   it('resolves stored codes and Drive labels to distinct candidate PNGs', () => {
-    const codes = ['SCOME', 'SCOPH', 'SCORA', 'SCORP', 'SCOR', 'PR', 'SPARKS', 'CAPACITY', 'PUB'];
+    const codes = ['SCOME', 'SCOPH', 'SCORA', 'SCORP', 'SCOR', 'PR', 'SPARKS', 'CAPACITY', 'AVECINA'];
     const urls = codes.map((code) => committeeLogoUrl(code));
     expect(urls.every(Boolean)).toBe(true);
     expect(new Set(urls).size).toBe(codes.length);
@@ -13,11 +13,13 @@ describe('official committee artwork', () => {
     expect(committeeLogoUrl('CAPACITY BUILDING — UMSA Working Group')).toContain('/logos/committees/capacity.png');
     expect(committeeLogoUrl('PUBLIC RELATIONS — UMSA Working Group')).toContain('/logos/committees/pr.png');
     // These four mappings are the owner-confirmed ones; the other candidate
-    // mappings remain subject to explicit confirmation.
+    // mappings remain subject to explicit confirmation. PUB is only a legacy alias.
     expect(committeeLogoUrl('SCOPH')).toContain('/logos/committees/scoph.png');
     expect(committeeLogoUrl('SCORA')).toContain('/logos/committees/scora.png');
     expect(committeeLogoUrl('SCORP')).toContain('/logos/committees/scorp.png');
-    expect(committeeLogoUrl('PUB')).toContain('/logos/committees/pub.png');
+    expect(committeeLogoUrl('AVECINA')).toContain('/logos/committees/avecina.png');
+    expect(committeeLogoUrl('PUB')).toContain('/logos/committees/avecina.png');
+    expect(committeeCode('PUB')).toBe('AVECINA');
   });
 
   it('uses the reference SCOME palette and a safe custom fallback', () => {
