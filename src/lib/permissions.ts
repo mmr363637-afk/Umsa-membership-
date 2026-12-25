@@ -5,6 +5,7 @@ export type Permission =
   | 'members.manage'
   | 'activities.view'
   | 'activities.manage'
+  | 'activities.photos.manage'
   | 'certificates.view'
   | 'certificates.issue'
   | 'templates.manage'
@@ -13,28 +14,31 @@ export type Permission =
   | 'committees.manage'
   | 'users.manage'
   | 'settings.manage'
-  | 'backup.manage';
+  | 'backup.manage'
+  | 'messages.view'
+  | 'messages.send';
 
 const MATRIX: Record<Role, Permission[]> = {
   super_admin: [
-    'members.view', 'members.manage', 'activities.view', 'activities.manage',
+    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage',
     'certificates.view', 'certificates.issue', 'templates.manage',
     'cards.view', 'cards.issue', 'committees.manage', 'users.manage', 'settings.manage', 'backup.manage',
+    'messages.view', 'messages.send',
   ],
   secretary: [
-    'members.view', 'members.manage', 'activities.view', 'activities.manage',
+    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage',
     'certificates.view', 'certificates.issue', 'templates.manage',
-    'cards.view', 'cards.issue', 'committees.manage',
+    'cards.view', 'cards.issue', 'committees.manage', 'messages.view', 'messages.send',
   ],
   committee_head: [
-    'members.view', 'members.manage', 'activities.view', 'activities.manage',
-    'certificates.view', 'certificates.issue', 'cards.view', 'cards.issue',
+    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage',
+    'certificates.view', 'certificates.issue', 'cards.view', 'cards.issue', 'messages.view', 'messages.send',
   ],
   pr: [
-    'members.view', 'activities.view', 'certificates.view', 'certificates.issue',
-    'templates.manage', 'cards.view',
+    'members.view', 'activities.view', 'activities.photos.manage', 'certificates.view', 'certificates.issue',
+    'templates.manage', 'cards.view', 'messages.view', 'messages.send',
   ],
-  member: ['members.view', 'activities.view', 'certificates.view', 'cards.view'],
+  member: ['members.view', 'activities.view', 'certificates.view', 'cards.view', 'messages.view', 'messages.send'],
 };
 
 export function can(profile: Profile | null, perm: Permission): boolean {
@@ -49,6 +53,17 @@ export function canManageActivity(
   activity: { committee_id: string | null },
 ): boolean {
   if (!can(profile, 'activities.manage')) return false;
+  if (profile?.role === 'committee_head') {
+    return Boolean(profile.committee_id) && activity.committee_id === profile.committee_id;
+  }
+  return true;
+}
+
+export function canManageActivityPhotos(
+  profile: Profile | null,
+  activity: { committee_id: string | null },
+): boolean {
+  if (!can(profile, 'activities.photos.manage')) return false;
   if (profile?.role === 'committee_head') {
     return Boolean(profile.committee_id) && activity.committee_id === profile.committee_id;
   }

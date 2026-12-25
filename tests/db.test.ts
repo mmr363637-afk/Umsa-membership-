@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authErrorMessage,
+  createCardRequest,
+  createCommittee,
   createMember,
+  createMessage,
   getSession,
   importMembers,
   issueCertificate,
@@ -9,12 +12,18 @@ import {
   signIn,
   signOut,
   signUp,
+  listCardRequests,
+  listMessages,
+  reviewCardRequest,
+  updateActivity,
+  updateCard,
   updateCertificate,
+  updateOwnMember,
 } from '../src/lib/db';
 import { loadLocalState } from '../src/lib/localDb';
 import { buildSeedState } from '../src/lib/seed';
 import { toEnDigits, toFaDigits } from '../src/lib/utils';
-import type { NewMember } from '../src/lib/types';
+import type { NewMember, SelfMemberPatch } from '../src/lib/types';
 
 class MemoryStorage {
   private values = new Map<string, string>();
@@ -156,5 +165,83 @@ describe('local data layer', () => {
       toEnDigits(existing.student_number),
     )).rejects.toThrow('قبلاً');
     expect(loadLocalState().profiles.some((p) => p.email === 'other@umsa.ir')).toBe(false);
+  });
+
+  it('rejects PUB as a new committee code while retaining AVECINA', async () => {
+    await seedDemoData();
+    const input = { ...loadLocalState().committees[0], name: 'PUB' };
+    await expect(createCommittee(input)).rejects.toThrow('AVECINA');
+  });
+
+  it('allows only personal fields in a member self-edit', async () => {
+    await seedDemoData();
+    const demo = loadLocalState();
+    const login = demo.profiles.find((profile) => profile.email === 'member@umsa.ir')!;
+    const member = demo.members.find((item) => item.id === login.member_id)!;
+    await signIn('member@umsa.ir', 'member123');
+    await updateOwnMember(member.id, {
+      first_name: 'نام فرضی',
+      phone: '09120000000',
+      bio: 'زندگی‌نامهٔ کاملاً فرضی برای تست',
+    });
+    const updated = loadLocalState().members.find((item) => item.id === member.id)!;
+    expect(updated.first_name).toBe('نام فرضی');
+    expect(updated.phone).toBe('09120000000');
+    expect(updated.membership_number).toBe(member.membership_number);
+    expect(updated.committee_id).toBe(member.committee_id);
+    expect(updated.position).toBe(member.position);
+    expect(updated.is_active).toBe(member.is_active);
+    await expect(updateOwnMember(member.id, {
+      membership_number: 'NOT-ALLOWED',
+    } as unknown as SelfMemberPatch)).rejects.toThrow('مدیر');
+    for (const patch of [
+      { committee_id: 'not-allowed' },
+      { position: 'not-allowed' },
+      { is_active: false },
+    ] as unknown as SelfMemberPatch[]) {
+      await expect(updateOwnMember(member.id, patch)).rejects.toThrow('مدیر');
+    }
+    const other = demo.members.find((item) => item.id !== member.id)!;
+    await expect(updateOwnMember(other.id, { bio: 'تلاش برای ویرایش دیگری' })).rejects.toThrow('فقط');
+  });
+
+  it('keeps activity photo references with the activity archive', async () => {
+    await seedDemoData();
+    const activity = loadLocalState().activities[0];
+    const fictitiousPhoto = 'data:image/png;base64,ZnJpZG5seS1mYWN0aWN0aW9ucw==';
+    await updateActivity(activity.id, { photo_urls: [fictitiousPhoto] });
+    expect(loadLocalState().activities.find((item) => item.id === activity.id)?.photo_urls).toEqual([fictitiousPhoto]);
+    expect(loadLocalState().activities.find((item) => item.id === activity.id)?.title).toBe(activity.title);
+  });
+
+  it('persists card requests and one-to-one member/admin messages', async () => {
+    await seedDemoData();
+    const demo = loadLocalState();
+    const login = demo.profiles.find((profile) => profile.email === 'member@umsa.ir')!;
+    const member = demo.members.find((item) => item.id === login.member_id)!;
+    const oldCard = demo.cards.find((card) => card.member_id === member.id);
+    if (oldCard) await updateCard(oldCard.id, { status: 'revoked' });
+    await signIn('member@umsa.ir', 'member123');
+    const request = await createCardRequest({ member_id: member.id, note: 'درخواست فرضی کارت' });
+    expect(request.status).toBe('pending');
+    await expect(createCardRequest({ member_id: member.id, note: 'تکراری' })).rejects.toThrow('قبلاً');
+    await createMessage({ member_id: member.id, sender_profile_id: login.id, body: 'سلام مدیر، این پیام فرضی است' });
+    expect((await listCardRequests()).every((item) => item.member_id === member.id)).toBe(true);
+    expect((await listMessages()).every((item) => item.member_id === member.id)).toBe(true);
+
+    await signOut();
+    await signIn('admin@umsa.ir', 'admin123');
+    expect((await listCardRequests()).some((item) => item.id === request.id)).toBe(true);
+    await reviewCardRequest(request.id, 'approved');
+    expect(loadLocalState().card_requests.find((item) => item.id === request.id)?.status).toBe('approved');
+    await createMessage({ member_id: member.id, sender_profile_id: loadLocalState().profiles.find((p) => p.email === 'admin@umsa.ir')!.id, body: 'پاسخ مدیر فرضی' });
+    expect((await listMessages()).some((item) => item.body === 'پاسخ مدیر فرضی')).toBe(true);
+
+    await signOut();
+    await signIn('member@umsa.ir', 'member123');
+    expect((await listMessages()).map((item) => item.body)).toEqual([
+      'سلام مدیر، این پیام فرضی است',
+      'پاسخ مدیر فرضی',
+    ]);
   });
 });

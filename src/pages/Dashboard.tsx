@@ -28,7 +28,7 @@ export default function Dashboard() {
     if (!state || !profile || profile.role !== 'committee_head') return state;
     const committeeId = profile.committee_id;
     if (!committeeId) {
-      return { ...state, committees: [], members: [], activities: [], activity_people: [], certificates: [], records: [], cards: [] };
+      return { ...state, committees: [], members: [], activities: [], activity_people: [], certificates: [], records: [], cards: [], card_requests: [], messages: [] };
     }
     const activities = state.activities.filter((a) => a.committee_id === committeeId);
     const activityIds = new Set(activities.map((a) => a.id));
@@ -43,6 +43,8 @@ export default function Dashboard() {
       certificates: state.certificates.filter((c) => Boolean(c.activity_id && activityIds.has(c.activity_id))),
       records: state.records.filter((r) => memberIds.has(r.member_id)),
       cards: state.cards.filter((c) => memberIds.has(c.member_id)),
+      card_requests: state.card_requests.filter((r) => memberIds.has(r.member_id)),
+      messages: state.messages.filter((m) => memberIds.has(m.member_id)),
     };
   }, [state, profile]);
 

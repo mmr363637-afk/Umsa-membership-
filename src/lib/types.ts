@@ -65,6 +65,8 @@ export interface Activity {
   responsible_member_id: string | null;
   status: ActivityStatus;
   duration_hours: string;
+  /** Private activity archive images; empty for older records. */
+  photo_urls?: string[];
   created_by: string | null;
   created_at: string;
 }
@@ -148,6 +150,26 @@ export interface MembershipCard {
   status: 'active' | 'expired' | 'revoked';
 }
 
+export type CardRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface CardRequest {
+  id: string;
+  member_id: string;
+  status: CardRequestStatus;
+  note: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface AdminMessage {
+  id: string;
+  member_id: string;
+  sender_profile_id: string | null;
+  body: string;
+  created_at: string;
+}
+
 export interface Profile {
   id: string;
   email: string;
@@ -193,7 +215,14 @@ export interface DbState {
   records: MemberRecord[];
   cards: MembershipCard[];
   profiles: Profile[];
+  card_requests: CardRequest[];
+  messages: AdminMessage[];
 }
+
+export type SelfMemberPatch = Partial<Pick<
+  Member,
+  'first_name' | 'last_name' | 'student_number' | 'entry_year' | 'phone' | 'email' | 'avatar_url' | 'bio'
+>>;
 
 export type NewMember = Omit<Member, 'id' | 'created_at' | 'updated_at'>;
 export type NewActivity = Omit<Activity, 'id' | 'created_at'>;
@@ -202,6 +231,8 @@ export type NewCertificate = Omit<Certificate, 'id' | 'created_at'>;
 export type NewActivityPerson = Omit<ActivityPerson, 'id' | 'created_at'>;
 export type NewRecord = Omit<MemberRecord, 'id' | 'created_at'>;
 export type NewCard = Omit<MembershipCard, 'id' | 'issued_at'>;
+export type NewCardRequest = Omit<CardRequest, 'id' | 'status' | 'reviewed_by' | 'reviewed_at' | 'created_at'>;
+export type NewAdminMessage = Omit<AdminMessage, 'id' | 'created_at'>;
 
 // Variables available inside certificate template text blocks
 export const CERTIFICATE_VARIABLES = [

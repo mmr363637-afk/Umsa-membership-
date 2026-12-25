@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canManageActivity, canManageCertificate, canManageMember, canViewMember } from '../src/lib/permissions';
+import { canManageActivity, canManageActivityPhotos, canManageCertificate, canManageMember, canViewMember } from '../src/lib/permissions';
 import type { Profile } from '../src/lib/types';
 
 function profile(role: Profile['role'], committee_id: string | null = 'committee-a', member_id: string | null = null): Profile {
@@ -28,6 +28,16 @@ describe('role scope', () => {
     expect(canManageCertificate(profile('member', 'committee-a'), activity)).toBe(false);
     expect(canManageCertificate(profile('committee_head', 'committee-a'), activity)).toBe(true);
     expect(canManageCertificate(profile('committee_head', 'committee-b'), activity)).toBe(false);
+  });
+
+  it('allows PR and managers to manage held-activity photos without full activity management', () => {
+    const activity = { committee_id: 'committee-b' };
+    const pr = profile('pr', 'committee-a');
+    expect(canManageActivityPhotos(pr, activity)).toBe(true);
+    expect(canManageActivity(pr, activity)).toBe(false);
+    expect(canManageActivityPhotos(profile('member', 'committee-b'), activity)).toBe(false);
+    expect(canManageActivityPhotos(profile('committee_head', 'committee-b'), activity)).toBe(true);
+    expect(canManageActivityPhotos(profile('committee_head', 'committee-a'), activity)).toBe(false);
   });
 
   it('allows a member to open only the linked member profile', () => {

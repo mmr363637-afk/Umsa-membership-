@@ -8,6 +8,8 @@
 import type {
   Activity,
   ActivityPerson,
+  AdminMessage,
+  CardRequest,
   Certificate,
   CertificateTemplate,
   Committee,
@@ -17,6 +19,8 @@ import type {
   MembershipCard,
   NewActivity,
   NewActivityPerson,
+  NewAdminMessage,
+  NewCardRequest,
   NewCertificate,
   NewMember,
   NewRecord,
@@ -25,6 +29,7 @@ import type {
   PublicCertificate,
   PublicMembership,
   Role,
+  SelfMemberPatch,
 } from './types';
 import { getSupabase, isSupabaseConfigured, siteUrl } from './supabase';
 import {
@@ -396,6 +401,7 @@ export async function getAllState(): Promise<DbState> {
   const tables = [
     'committees', 'members', 'activities', 'activity_people',
     'certificate_templates', 'certificates', 'member_records', 'membership_cards', 'profiles',
+    'card_requests', 'messages',
   ] as const;
   const results = await Promise.all(tables.map((t) => sb.from(umsaTable(t)).select('*')));
   const failed = results.find((result) => result.error);
@@ -411,6 +417,8 @@ export async function getAllState(): Promise<DbState> {
     records: pick<MemberRecord>(6),
     cards: pick<MembershipCard>(7),
     profiles: pick<Profile>(8),
+    card_requests: pick<CardRequest>(9),
+    messages: pick<AdminMessage>(10),
   };
 }
 
@@ -424,7 +432,14 @@ export async function listCommittees(): Promise<Committee[]> {
   return (data ?? []) as Committee[];
 }
 
+function assertCurrentCommitteeCode(name: string | undefined): void {
+  if (name?.trim().toUpperCase() === 'PUB') {
+    throw new Error('کد جدید publication AVECINA است؛ PUB فقط alias legacy برای داده‌های قدیمی است.');
+  }
+}
+
 export async function createCommittee(input: Omit<Committee, 'id' | 'created_at'>): Promise<Committee> {
+  assertCurrentCommitteeCode(input.name);
   const sb = getSupabase();
   const row = { ...input, id: uid(), created_at: new Date().toISOString() };
   if (!sb) {
@@ -437,6 +452,7 @@ export async function createCommittee(input: Omit<Committee, 'id' | 'created_at'
 }
 
 export async function updateCommittee(id: string, patch: Partial<Committee>): Promise<void> {
+  assertCurrentCommitteeCode(patch.name);
   const sb = getSupabase();
   if (!sb) {
     updateLocalState((s) => {
@@ -514,6 +530,59 @@ export async function updateMember(id: string, patch: Partial<Member>): Promise<
   if (error) throw new Error(error.message);
 }
 
+const SELF_MEMBER_FIELDS = [
+  'first_name', 'last_name', 'student_number', 'entry_year',
+  'phone', 'email', 'avatar_url', 'bio',
+] as const;
+
+type SelfMemberField = (typeof SELF_MEMBER_FIELDS)[number];
+
+function cleanSelfMemberPatch(patch: SelfMemberPatch): Record<string, string> {
+  if (!patch || typeof patch !== 'object') throw new Error('تغییری برای ذخیره وجود ندارد.');
+  const allowed = new Set<string>(SELF_MEMBER_FIELDS);
+  const clean: Record<string, string> = {};
+  for (const key of Object.keys(patch)) {
+    if (!allowed.has(key)) throw new Error('این فیلد فقط توسط مدیر قابل تغییر است.');
+    const value = patch[key as SelfMemberField];
+    if (typeof value !== 'string') throw new Error('مقدار فیلد پروفایل معتبر نیست.');
+    clean[key] = value;
+  }
+  if (Object.keys(clean).length === 0) throw new Error('تغییری برای ذخیره وجود ندارد.');
+  return clean;
+}
+
+/**
+ * Self-service updates deliberately use a narrowly scoped RPC in Supabase.
+ * The members table itself remains manager/committee-head writable, so a
+ * member cannot bypass the field allowlist by calling the table directly.
+ */
+export async function updateOwnMember(memberId: string, patch: SelfMemberPatch): Promise<void> {
+  const clean = cleanSelfMemberPatch(patch);
+  const sb = getSupabase();
+  if (!sb) {
+    const session = await getSession();
+    if (!session || session.profile.role !== 'member' || session.profile.member_id !== memberId) {
+      throw new Error('شما فقط می‌توانید اطلاعات پرونده عضو خود را ویرایش کنید.');
+    }
+    updateLocalState((state) => {
+      const member = state.members.find((item) => item.id === memberId);
+      if (!member) throw new Error('پرونده عضو یافت نشد.');
+      Object.assign(member, clean, { updated_at: new Date().toISOString() });
+      state.profiles.forEach((item) => {
+        if (item.id === session.profile.id && item.member_id === memberId) {
+          item.full_name = `${member.first_name} ${member.last_name}`.trim();
+        }
+      });
+    });
+    return;
+  }
+  const { error } = await sb.rpc('umsa_update_own_member', {
+    p_member_id: memberId,
+    p_patch: clean,
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function deleteMember(id: string): Promise<void> {
   const sb = getSupabase();
   if (!sb) {
@@ -521,13 +590,15 @@ export async function deleteMember(id: string): Promise<void> {
       s.members = s.members.filter((x) => x.id !== id);
       s.records = s.records.filter((x) => x.member_id !== id);
       s.cards = s.cards.filter((x) => x.member_id !== id);
+      s.card_requests = s.card_requests.filter((x) => x.member_id !== id);
+      s.messages = s.messages.filter((x) => x.member_id !== id);
       s.activity_people.forEach((p) => { if (p.member_id === id) p.member_id = null; });
       s.certificates.forEach((c) => { if (c.member_id === id) c.member_id = null; });
       s.profiles.forEach((p) => { if (p.member_id === id) p.member_id = null; });
     });
     return;
   }
-  for (const table of ['member_records', 'membership_cards']) {
+  for (const table of ['member_records', 'membership_cards', 'card_requests', 'messages']) {
     const { error: relatedError } = await sb.from(umsaTable(table)).delete().eq('member_id', id);
     if (relatedError) throw new Error(`${table}: ${relatedError.message}`);
   }
@@ -967,6 +1038,174 @@ export async function updateCard(id: string, patch: Partial<MembershipCard>): Pr
   if (error) throw new Error(error.message);
 }
 
+// ─── Card requests and member/admin messages ────────────────────────────────
+
+function isManagerRole(role: Role): boolean {
+  return role === 'super_admin' || role === 'secretary';
+}
+
+function canViewAllMessages(profile: Profile): boolean {
+  return isManagerRole(profile.role) || profile.role === 'pr';
+}
+
+function canMessageMember(profile: Profile, member: Member): boolean {
+  if (profile.role === 'member') return profile.member_id === member.id;
+  if (canViewAllMessages(profile)) return true;
+  return profile.role === 'committee_head'
+    && Boolean(profile.committee_id)
+    && member.committee_id === profile.committee_id;
+}
+
+function canReviewMemberLocally(profile: Profile, member: Member | undefined): boolean {
+  if (isManagerRole(profile.role)) return true;
+  return profile.role === 'committee_head'
+    && Boolean(profile.committee_id)
+    && member?.committee_id === profile.committee_id;
+}
+
+export async function listCardRequests(): Promise<CardRequest[]> {
+  const sb = getSupabase();
+  if (!sb) {
+    const session = await getSession();
+    if (!session) return [];
+    const state = loadLocalState();
+    if (canViewAllMessages(session.profile)) return state.card_requests;
+    if (session.profile.role === 'committee_head') {
+      if (!session.profile.committee_id) return [];
+      const memberIds = new Set(
+        state.members
+          .filter((member) => member.committee_id === session.profile.committee_id)
+          .map((member) => member.id),
+      );
+      return state.card_requests.filter((request) => memberIds.has(request.member_id));
+    }
+    return state.card_requests.filter((request) => request.member_id === session.profile.member_id);
+  }
+  const { data, error } = await sb.from(umsaTable('card_requests')).select('*').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as CardRequest[];
+}
+
+export async function createCardRequest(input: NewCardRequest): Promise<CardRequest> {
+  const session = await getSession();
+  if (!session || session.profile.role !== 'member' || session.profile.member_id !== input.member_id) {
+    throw new Error('درخواست کارت فقط برای پرونده عضو خودتان امکان‌پذیر است.');
+  }
+  const note = input.note.trim();
+  if (note.length > 1000) throw new Error('توضیح درخواست کارت بیش از حد طولانی است.');
+  const sb = getSupabase();
+  if (sb) {
+    const existingCard = await getMemberCard(input.member_id);
+    if (existingCard?.status === 'active') throw new Error('برای این عضو کارت فعال وجود دارد.');
+    const { data, error } = await sb.from(umsaTable('card_requests')).insert({
+      member_id: input.member_id,
+      note,
+    }).select().single();
+    if (error) throw new Error(error.message);
+    return data as CardRequest;
+  }
+  const state = loadLocalState();
+  if (state.cards.some((card) => card.member_id === input.member_id && card.status === 'active')) {
+    throw new Error('برای این عضو کارت فعال وجود دارد.');
+  }
+  if (state.card_requests.some((request) => request.member_id === input.member_id && request.status === 'pending')) {
+    throw new Error('درخواست در حال بررسی برای این عضو قبلاً ثبت شده است.');
+  }
+  const row: CardRequest = {
+    ...input,
+    note,
+    id: uid(),
+    status: 'pending',
+    reviewed_by: null,
+    reviewed_at: null,
+    created_at: new Date().toISOString(),
+  };
+  updateLocalState((current) => current.card_requests.push(row));
+  return row;
+}
+
+export async function reviewCardRequest(
+  id: string,
+  status: CardRequest['status'],
+): Promise<void> {
+  if (status !== 'approved' && status !== 'rejected') throw new Error('وضعیت درخواست نامعتبر است.');
+  const session = await getSession();
+  if (!session) throw new Error('برای بررسی درخواست وارد شوید.');
+  const reviewedAt = new Date().toISOString();
+  const sb = getSupabase();
+  if (!sb) {
+    const state = loadLocalState();
+    const request = state.card_requests.find((item) => item.id === id);
+    const member = state.members.find((item) => item.id === request?.member_id);
+    if (!request || request.status !== 'pending' || !member || !canReviewMemberLocally(session.profile, member)) {
+      throw new Error('شما به بررسی این درخواست دسترسی ندارید یا درخواست قبلاً بررسی شده است.');
+    }
+    updateLocalState((current) => {
+      const target = current.card_requests.find((item) => item.id === id);
+      if (target) Object.assign(target, { status, reviewed_by: session.profile.id, reviewed_at: reviewedAt });
+    });
+    return;
+  }
+  const { error } = await sb.rpc('umsa_review_card_request', {
+    p_request_id: id,
+    p_status: status,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function listMessages(): Promise<AdminMessage[]> {
+  const sb = getSupabase();
+  if (!sb) {
+    const session = await getSession();
+    if (!session) return [];
+    const state = loadLocalState();
+    const messages = canViewAllMessages(session.profile)
+      ? state.messages
+      : session.profile.role === 'committee_head'
+        ? state.messages.filter((message) => {
+          const member = state.members.find((item) => item.id === message.member_id);
+          return Boolean(session.profile.committee_id && member?.committee_id === session.profile.committee_id);
+        })
+        : state.messages.filter((message) => message.member_id === session.profile.member_id);
+    return [...messages].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+  const { data, error } = await sb.from(umsaTable('messages')).select('*').order('created_at');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as AdminMessage[];
+}
+
+export async function createMessage(input: NewAdminMessage): Promise<AdminMessage> {
+  const session = await getSession();
+  if (!session || input.sender_profile_id !== session.profile.id) {
+    throw new Error('فرستنده پیام معتبر نیست.');
+  }
+  const targetMember = await getMember(input.member_id);
+  if (!targetMember || !canMessageMember(session.profile, targetMember)) {
+    throw new Error('شما به این گفت‌وگو دسترسی ندارید.');
+  }
+  const body = input.body.trim();
+  if (!body || body.length > 2000) throw new Error('متن پیام باید بین ۱ تا ۲۰۰۰ کاراکتر باشد.');
+  const sb = getSupabase();
+  if (!sb) {
+    const row: AdminMessage = {
+      member_id: input.member_id,
+      sender_profile_id: session.profile.id,
+      body,
+      id: uid(),
+      created_at: new Date().toISOString(),
+    };
+    updateLocalState((state) => { state.messages.push(row); });
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('messages')).insert({
+    member_id: input.member_id,
+    sender_profile_id: session.profile.id,
+    body,
+  }).select().single();
+  if (error) throw new Error(error.message);
+  return data as AdminMessage;
+}
+
 // ─── Profiles / users ────────────────────────────────────────────────────────
 
 export async function listProfiles(): Promise<Profile[]> {
@@ -1062,6 +1301,15 @@ export async function importAll(state: DbState): Promise<void> {
   await restore('certificates', state.certificates);
   await restore('member_records', state.records);
   await restore('membership_cards', state.cards);
+  // Support rows are append-only for members. The super-admin-only RPC
+  // restores historical rows without weakening the browser table policies.
+  if ((state.card_requests?.length ?? 0) > 0 || (state.messages?.length ?? 0) > 0) {
+    const { error } = await sb.rpc('umsa_restore_support_data', {
+      p_requests: state.card_requests ?? [],
+      p_messages: state.messages ?? [],
+    });
+    if (error) throw new Error(error.message);
+  }
 }
 
 export async function seedBaseData(): Promise<void> {
@@ -1087,7 +1335,7 @@ export async function clearAllData(): Promise<void> {
   baseDataPromise = null;
   const sb = getSupabase();
   if (!sb) {
-    saveLocalState({ committees: [], members: [], activities: [], activity_people: [], templates: [], certificates: [], records: [], cards: [], profiles: [] });
+    saveLocalState({ committees: [], members: [], activities: [], activity_people: [], templates: [], certificates: [], records: [], cards: [], profiles: [], card_requests: [], messages: [] });
     clearLocalPasswords();
     localStorage.removeItem(LOCAL_SESSION_KEY);
     localStorage.setItem(LOCAL_EMPTY_KEY, '1');
@@ -1096,7 +1344,7 @@ export async function clearAllData(): Promise<void> {
   // Never delete auth.users or profiles through the browser. In Supabase
   // mode, clear only association data and leave user accounts intact.
   for (const table of [
-    'certificates', 'member_records', 'membership_cards', 'activity_people',
+    'messages', 'card_requests', 'certificates', 'member_records', 'membership_cards', 'activity_people',
     'activities', 'members', 'certificate_templates', 'committees',
   ]) {
     const { error } = await sb

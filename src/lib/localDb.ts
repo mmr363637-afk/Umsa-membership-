@@ -21,6 +21,8 @@ function emptyState(): DbState {
     records: [],
     cards: [],
     profiles: [],
+    card_requests: [],
+    messages: [],
   };
 }
 

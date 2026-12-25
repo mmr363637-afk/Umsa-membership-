@@ -22,14 +22,32 @@ export async function resolveImageSource(src: string): Promise<string> {
   return data.signedUrl;
 }
 
+interface UploadContext {
+  memberId?: string;
+  committeeId?: string | null;
+  activityId?: string;
+}
+
+/** Remove a private object reference; local data URLs need no storage call. */
+export async function deleteImage(src: string): Promise<void> {
+  if (!isStorageImage(src)) return;
+  const sb = getSupabase();
+  if (!sb) throw new Error('برای حذف تصویر ذخیره‌شده، اتصال Supabase لازم است.');
+  const path = src.slice(STORAGE_PREFIX.length);
+  const { error } = await sb.storage.from(UMSA_STORAGE_BUCKET).remove([path]);
+  if (error) throw new Error(`حذف تصویر ناموفق بود: ${error.message}`);
+}
+
 /**
- * Upload an avatar/background in Supabase mode. Local demo mode deliberately
- * keeps a data URL so the offline demo remains self-contained.
+ * Upload an avatar/background/activity image in Supabase mode. Local demo mode
+ * deliberately keeps a data URL so the offline demo remains self-contained.
+ * Activity objects are stored under activities/<activity id>/ and are private;
+ * the SQL policies limit writes to activity managers and PR for held activities.
  */
 export async function uploadImage(
   file: File,
-  folder: 'avatars' | 'backgrounds',
-  context?: { memberId: string; committeeId: string | null },
+  folder: 'avatars' | 'backgrounds' | 'activities',
+  context?: UploadContext,
 ): Promise<string> {
   if (!ALLOWED_TYPES.has(file.type)) {
     throw new Error('فقط تصویر JPG یا PNG مجاز است.');
@@ -37,16 +55,21 @@ export async function uploadImage(
   if (file.size > MAX_IMAGE_BYTES) {
     throw new Error('حجم تصویر باید کمتر از ۵ مگابایت باشد.');
   }
-  if (folder === 'avatars' && !context) {
+  if (folder === 'avatars' && !context?.memberId) {
     throw new Error('برای avatar باید عضو مشخص باشد.');
+  }
+  if (folder === 'activities' && !context?.activityId) {
+    throw new Error('برای عکس فعالیت باید فعالیت مشخص باشد.');
   }
   if (!isSupabaseConfigured) return fileToDataUrl(file);
   const sb = getSupabase();
   if (!sb) throw new Error('اتصال Supabase برقرار نیست.');
   const extension = file.type === 'image/png' ? 'png' : 'jpg';
   const path = folder === 'avatars'
-    ? `avatars/${context!.committeeId ?? 'none'}/${context!.memberId}/${uid()}.${extension}`
-    : `backgrounds/${uid()}.${extension}`;
+    ? `avatars/${context!.committeeId || 'none'}/${context!.memberId}/${uid()}.${extension}`
+    : folder === 'activities'
+      ? `activities/${context!.activityId}/${uid()}.${extension}`
+      : `backgrounds/${uid()}.${extension}`;
   const { error } = await sb.storage.from(UMSA_STORAGE_BUCKET).upload(path, file, {
     contentType: file.type,
     upsert: false,

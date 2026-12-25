@@ -10,7 +10,8 @@ import type { Activity, ActivityPerson, Certificate, CertificateTemplate, Commit
 import { RECIPIENT_TYPE_LABELS } from '../lib/types';
 import { toFaDigits, toJalali, todayIso } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
-import { can, canManageActivity as canManageActivityRecord } from '../lib/permissions';
+import { can, canManageActivity as canManageActivityRecord, canManageActivityPhotos } from '../lib/permissions';
+import ActivityGallery from '../components/ActivityGallery';
 
 const TYPE_COLORS: Record<RecipientType, string> = {
   participant: '#0e8fa8',
@@ -95,6 +96,7 @@ export default function ActivityDetail() {
   if (!activity) return <EmptyState title="فعالیت یافت نشد" action={<Link to="/activities"><Button variant="secondary">بازگشت</Button></Link>} />;
 
   const managesActivity = canManageActivityRecord(profile, activity);
+  const managesPhotos = canManageActivityPhotos(profile, activity);
   const issuesActivity = canIssue
     && (profile?.role !== 'committee_head' || activity.committee_id === profile.committee_id);
   const committee = committees.find((c) => c.id === activity.committee_id);
@@ -241,6 +243,8 @@ export default function ActivityDetail() {
           <span>{toFaDigits(certCount)} گواهی صادرشده</span>
         </div>
       </Card>
+
+      <ActivityGallery activity={activity} canManage={managesPhotos} onChanged={load} />
 
       {/* People groups */}
       {(['participant', 'executive', 'instructor'] as RecipientType[]).map((type) => (

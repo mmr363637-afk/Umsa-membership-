@@ -14,6 +14,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Login = lazy(() => import('./pages/Login'));
 const MemberProfile = lazy(() => import('./pages/MemberProfile'));
 const Members = lazy(() => import('./pages/Members'));
+const Messages = lazy(() => import('./pages/Messages'));
 const MyProfile = lazy(() => import('./pages/MyProfile'));
 const Register = lazy(() => import('./pages/Register'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="certificates" element={<RequirePermission permission="certificates.view"><Certificates /></RequirePermission>} />
             <Route path="templates" element={<RequirePermission permission="templates.manage"><Templates /></RequirePermission>} />
             <Route path="cards" element={<RequirePermission permission="cards.view"><Cards /></RequirePermission>} />
+            <Route path="messages" element={<RequirePermission permission="messages.view"><Messages /></RequirePermission>} />
             <Route path="committees" element={<RequirePermission permission="committees.manage"><Committees /></RequirePermission>} />
             <Route path="users" element={<RequirePermission permission="users.manage"><Users /></RequirePermission>} />
             <Route path="settings" element={<RequirePermission permission="settings.manage"><Settings /></RequirePermission>} />
