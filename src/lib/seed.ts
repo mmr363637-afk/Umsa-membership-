@@ -93,14 +93,15 @@ export function defaultTemplates(): CertificateTemplate[] {
 }
 
 export const DEMO_COMMITTEES = [
-  { name: 'SCOME', name_fa: 'آموزش پزشکی', color: '#0e8fa8', description: 'کمیته آموزش پزشکی (Standing Committee on Medical Education)' },
-  { name: 'SCOPH', name_fa: 'سلامت عمومی', color: '#2a9d8f', description: 'کمیته سلامت عمومی (Standing Committee on Public Health)' },
-  { name: 'SCORA', name_fa: 'حقوق بشر و صلح', color: '#e76f51', description: 'کمیته حقوق بشر و صلح (Standing Committee on Human Rights and Peace)' },
-  { name: 'SCORP', name_fa: 'پژوهش', color: '#7c5cbf', description: 'کمیته پژوهش (Standing Committee on Research Exchange)' },
-  { name: 'SCOR', name_fa: 'سلامت جنسی و باروری', color: '#e63946', description: 'کمیته سلامت جنسی و باروری (Standing Committee on Sexual and Reproductive Health)' },
-  { name: 'PR', name_fa: 'روابط عمومی', color: '#f4a261', description: 'بخش روابط عمومی انجمن' },
-  { name: 'SPARKS', name_fa: 'ظرفیت‌سازی', color: '#264653', description: 'بخش ظرفیت‌سازی (Sparks)' },
-  { name: 'PUB', name_fa: 'نشریه انجمن', color: '#1d3557', description: 'نشریه علمی انجمن' },
+  { name: 'SCOME', name_fa: 'آموزش پزشکی', color: '#101175', description: 'کمیته آموزش پزشکی (Standing Committee on Medical Education)' },
+  { name: 'SCOPH', name_fa: 'سلامت عمومی', color: '#F67C3D', description: 'کمیته سلامت عمومی (Standing Committee on Public Health)' },
+  { name: 'SCORA', name_fa: 'حقوق بشر و صلح', color: '#BD222A', description: 'کمیته حقوق بشر و صلح (Standing Committee on Human Rights and Peace)' },
+  { name: 'SCORP', name_fa: 'پژوهش', color: '#5F903F', description: 'کمیته پژوهش (Standing Committee on Research Exchange)' },
+  { name: 'SCOR', name_fa: 'سلامت جنسی و باروری', color: '#1EC9E7', description: 'کمیته سلامت جنسی و باروری (Standing Committee on Sexual and Reproductive Health)' },
+  { name: 'PR', name_fa: 'روابط عمومی', color: '#FF6B57', description: 'کارگروه روابط عمومی انجمن' },
+  { name: 'SPARKS', name_fa: 'کارگروه SPARK', color: '#714DFF', description: 'کارگروه SPARK — UMSA Working Group' },
+  { name: 'CAPACITY', name_fa: 'کارگروه ظرفیت‌سازی', color: '#1E9E6B', description: 'کارگروه Capacity Building — UMSA Working Group' },
+  { name: 'PUB', name_fa: 'نشریه انجمن', color: '#0B1C30', description: 'نشریه علمی انجمن (Avicenna)' },
 ];
 
 const DEMO_MEMBERS: Array<[string, string, string, string, string, string]> = [

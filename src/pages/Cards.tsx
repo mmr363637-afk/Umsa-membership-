@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Ban, CreditCard, Download, FileArchive, Plus } from 'lucide-react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, Select, Spinner, toast } from '../components/ui';
 import { issueCard, listCards, listCommittees, listMembers, updateCard } from '../lib/db';
-import type { Member, MembershipCard } from '../lib/types';
+import type { Committee, Member, MembershipCard } from '../lib/types';
 import { addDaysIso, downloadBlob, safeFilename, toFaDigits, toJalali } from '../lib/utils';
 import { CARD_PDF_HEIGHT, CARD_PDF_WIDTH, cardToPdfBlob, renderCard } from '../lib/card';
 import { batchToPngZip, canvasToPngBlob } from '../lib/certificate';
@@ -15,7 +15,7 @@ export default function Cards() {
     && (profile?.role !== 'committee_head' || Boolean(profile.committee_id));
   const [cards, setCards] = useState<MembershipCard[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
-  const [committeeNames, setCommitteeNames] = useState<Map<string, string>>(new Map());
+  const [committeesById, setCommitteesById] = useState<Map<string, Committee>>(new Map());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -29,7 +29,7 @@ export default function Cards() {
       const [c, m, committees] = await Promise.all([listCards(), listMembers(), listCommittees()]);
       setCards(c);
       setMembers(m);
-      setCommitteeNames(new Map(committees.map((x) => [x.id, `${x.name} — ${x.name_fa}`])));
+      setCommitteesById(new Map(committees.map((x) => [x.id, x])));
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در بارگذاری', 'error');
     } finally {
@@ -54,9 +54,12 @@ export default function Cards() {
   const renderOne = async (card: MembershipCard) => {
     const member = memberOf(card);
     if (!member) throw new Error('عضو یافت نشد');
+    const committee = member.committee_id ? committeesById.get(member.committee_id) : undefined;
     return renderCard({
       member,
-      committeeName: member.committee_id ? committeeNames.get(member.committee_id) ?? '' : '',
+      committeeName: committee?.name ?? '',
+      committeeNameFa: committee?.name_fa ?? '',
+      committeeColor: committee?.color,
       cardCode: card.code,
       expiryDate: card.expiry_date,
     });

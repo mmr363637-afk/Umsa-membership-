@@ -1,21 +1,26 @@
 // ─── Membership card rendering ───────────────────────────────────────────────
-// Credit-card ratio (85.6 × 54 mm), rendered on canvas → PNG / PDF.
+// Portrait 4:5 canvas following the supplied UMSA/SCOME reference card.
+// The same canvas is used for single and batch PNG/PDF exports.
 
 import type { Member } from './types';
-import { assetUrl, committeeLogoUrl } from './assets';
+import { assetUrl, committeeBrand, committeeCode, committeeLogoUrl } from './assets';
 import { loadImage, toJalaliShort } from './utils';
 import { verifyMemberUrl } from './supabase';
 import { canvasToPngBlob } from './certificate';
 
-export const CARD_W = 1700;
-export const CARD_H = 1070;
-export const CARD_PDF_WIDTH = (85.6 / 25.4) * 72;
-export const CARD_PDF_HEIGHT = (54 / 25.4) * 72;
+export const CARD_W = 1400;
+export const CARD_H = 1750;
+const BASE_W = 900;
+const BASE_H = 1125;
 
-const TEAL = '#0E8FA8';
-const TEAL_DARK = '#0B7285';
+// Keep the reference's 4:5 ratio while retaining the existing card width.
+export const CARD_PDF_WIDTH = (85.6 / 25.4) * 72;
+export const CARD_PDF_HEIGHT = CARD_PDF_WIDTH * (CARD_H / CARD_W);
+
 const NAVY = '#16324F';
-const CORAL = '#E76F51';
+const INK = '#111827';
+const FONT = 'Vazirmatn, Tahoma, sans-serif';
+const LATIN_FONT = 'Arial, Vazirmatn, Tahoma, sans-serif';
 
 async function ensureFonts() {
   try {
@@ -26,192 +31,324 @@ async function ensureFonts() {
     ]);
     await document.fonts.ready;
   } catch {
-    /* ignore */
+    /* System fonts remain a usable fallback. */
   }
 }
 
 export interface CardData {
   member: Member;
+  /** Committee/workgroup/publication code, or a CODE — Persian name label. */
   committeeName: string;
+  /** Optional Persian name, kept separate for clean canvas bidi rendering. */
+  committeeNameFa?: string;
+  /** Stored committee color is used only for an unregistered custom section. */
+  committeeColor?: string;
   cardCode: string;
   expiryDate: string; // ISO
 }
 
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function polygon(ctx: CanvasRenderingContext2D, points: Array<[number, number]>) {
+  ctx.beginPath();
+  points.forEach(([x, y], index) => {
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+}
+
+function drawImageContain(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, w: number, h: number) {
+  if (!image.width || !image.height) return;
+  const scale = Math.min(w / image.width, h / image.height);
+  const dw = image.width * scale;
+  const dh = image.height * scale;
+  ctx.drawImage(image, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+function drawImageCover(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, w: number, h: number) {
+  if (!image.width || !image.height) return;
+  const scale = Math.max(w / image.width, h / image.height);
+  const dw = image.width * scale;
+  const dh = image.height * scale;
+  ctx.drawImage(image, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+function drawFittedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  size: number,
+  weight: '400' | '700' | '900' = '400',
+  family = LATIN_FONT,
+  align: 'left' | 'center' | 'right' = 'center',
+  direction: 'ltr' | 'rtl' = 'ltr',
+  color = INK,
+) {
+  let value = text.trim() || '—';
+  let fontSize = size;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'top';
+  ctx.direction = direction;
+  do {
+    ctx.font = `${weight} ${fontSize}px ${family}`;
+    if (ctx.measureText(value).width <= maxWidth || fontSize <= 12) break;
+    fontSize -= 1;
+  } while (fontSize > 12);
+  if (ctx.measureText(value).width > maxWidth) {
+    let shortened = value;
+    while (shortened.length > 1 && ctx.measureText(`${shortened}…`).width > maxWidth) {
+      shortened = shortened.slice(0, -1);
+    }
+    value = `${shortened}…`;
+  }
+  ctx.fillText(value, x, y);
+}
+
+async function optionalImage(src?: string | null): Promise<HTMLImageElement | null> {
+  if (!src) return null;
+  try {
+    return await loadImage(src);
+  } catch {
+    return null;
+  }
+}
+
+function hasPersian(value: string): boolean {
+  return /[\u0600-\u06FF]/.test(value);
+}
+
+function drawBadge(ctx: CanvasRenderingContext2D, cx: number, cy: number, label: string, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Person outline.
+  ctx.beginPath();
+  ctx.arc(cx, cy - 34, 13, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - 25, cy + 1);
+  ctx.quadraticCurveTo(cx - 23, cy - 20, cx, cy - 20);
+  ctx.quadraticCurveTo(cx + 23, cy - 20, cx + 25, cy + 1);
+  ctx.stroke();
+
+  // Ribbon/badge outline, similar to the reference rather than a copied CEO mark.
+  polygon(ctx, [
+    [cx - 48, cy + 2], [cx - 35, cy + 12], [cx - 35, cy + 48],
+    [cx - 48, cy + 40], [cx - 48, cy + 2],
+  ]);
+  ctx.stroke();
+  polygon(ctx, [
+    [cx + 48, cy + 2], [cx + 35, cy + 12], [cx + 35, cy + 48],
+    [cx + 48, cy + 40], [cx + 48, cy + 2],
+  ]);
+  ctx.stroke();
+  roundedRect(ctx, cx - 42, cy + 10, 84, 38, 3);
+  ctx.stroke();
+  drawFittedText(
+    ctx,
+    label,
+    cx,
+    cy + 18,
+    78,
+    17,
+    '700',
+    LATIN_FONT,
+    'center',
+    hasPersian(label) ? 'rtl' : 'ltr',
+    color,
+  );
+  ctx.restore();
+}
+
+function drawContactLine(ctx: CanvasRenderingContext2D, label: string, value: string, y: number) {
+  drawFittedText(ctx, `${label} : ${value || '—'}`, 450, y, 680, 25, '400', LATIN_FONT, 'center', 'ltr', '#111111');
+}
+
+function drawFooterLogo(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement | null,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fallback: string,
+) {
+  roundedRect(ctx, x, y, w, h, 12);
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fill();
+  if (image) {
+    drawImageContain(ctx, image, x + 8, y + 8, w - 16, h - 16);
+  } else {
+    drawFittedText(ctx, fallback, x + w / 2, y + h / 2 - 10, w - 20, 18, '700', LATIN_FONT, 'center', 'ltr', NAVY);
+  }
+}
+
 export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
   await ensureFonts();
-  const W = CARD_W;
-  const H = CARD_H;
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = CARD_W;
+  canvas.height = CARD_H;
   const ctx = canvas.getContext('2d')!;
+  const brand = committeeBrand(data.committeeName, data.committeeColor);
+  const code = committeeCode(data.committeeName) ?? 'UMSA';
+  const displayCode = code === 'CAPACITY' ? 'CAPACITY BUILDING' : code === 'SPARKS' ? 'SPARK' : code;
+  const [committeeLogo, umsaLogo, universityLogo, avatar] = await Promise.all([
+    optionalImage(committeeLogoUrl(data.committeeName)),
+    optionalImage(assetUrl('/logos/umsa.png')),
+    optionalImage(assetUrl('/logos/university.png')),
+    optionalImage(data.member.avatar_url),
+  ]);
 
-  // Soft paper base with a crisp, high-contrast header.
-  const r = 48;
-  ctx.beginPath();
-  ctx.roundRect(0, 0, W, H, r);
-  ctx.fillStyle = '#F8FAFC';
-  ctx.fill();
   ctx.save();
+  ctx.scale(CARD_W / BASE_W, CARD_H / BASE_H);
+  roundedRect(ctx, 0, 0, BASE_W, BASE_H, 24);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
   ctx.clip();
 
-  const grad = ctx.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0, NAVY);
-  grad.addColorStop(0.62, TEAL_DARK);
-  grad.addColorStop(1, TEAL);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H * 0.24);
-  ctx.fillStyle = CORAL;
-  ctx.fillRect(0, H * 0.24, W, 10);
+  // Reference-inspired navy header and light body.
+  ctx.fillStyle = brand.header;
+  ctx.fillRect(0, 0, BASE_W, 200);
+  ctx.fillStyle = brand.body;
+  ctx.fillRect(0, 200, BASE_W, BASE_H - 200);
 
-  // Quiet geometric accents stay away from the readable fields and QR code.
-  ctx.fillStyle = 'rgba(14,143,168,0.10)';
-  ctx.beginPath();
-  ctx.moveTo(0, H);
-  ctx.lineTo(W * 0.25, H);
-  ctx.lineTo(W * 0.08, H * 0.70);
-  ctx.closePath();
+  // Angular side bands and the central hexagon reproduce the reference's
+  // geometry without embedding any personal sample image.
+  ctx.fillStyle = brand.header;
+  polygon(ctx, [[0, 300], [260, 500], [260, 570], [0, 370]]);
   ctx.fill();
-  ctx.fillStyle = 'rgba(231,111,81,0.10)';
-  ctx.beginPath();
-  ctx.moveTo(W, H * 0.30);
-  ctx.lineTo(W, H * 0.52);
-  ctx.lineTo(W * 0.94, H * 0.41);
-  ctx.closePath();
+  polygon(ctx, [[900, 300], [640, 500], [640, 570], [900, 370]]);
   ctx.fill();
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = brand.color;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(0, 292);
+  ctx.lineTo(252, 488);
+  ctx.moveTo(900, 292);
+  ctx.lineTo(648, 488);
+  ctx.stroke();
+  ctx.restore();
 
-  // header text
-  ctx.fillStyle = '#ffffff';
-  ctx.direction = 'rtl';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  ctx.font = '900 64px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText('کارت عضویت', W * 0.96, H * 0.06);
-  ctx.font = '400 34px Vazirmatn, Tahoma, sans-serif';
-  ctx.fillText('انجمن علمی دانشجویان پزشکی ارومیه', W * 0.96, H * 0.155);
-
-  // Logos sit on light plates so they remain legible on the dark header.
-  const logoY = H * 0.035;
-  const logoH = H * 0.15;
+  // Official entity logo on a light plate keeps dark artwork legible.
+  roundedRect(ctx, 45, 32, 195, 155, 18);
   ctx.fillStyle = 'rgba(255,255,255,0.94)';
-  ctx.beginPath();
-  ctx.roundRect(W * 0.035, logoY, W * 0.17, logoH, 20);
   ctx.fill();
-  try {
-    const umsa = await loadImage(assetUrl('/logos/umsa.png'));
-    const lh = logoH * 0.72;
-    const lw = (umsa.width / umsa.height) * lh;
-    ctx.drawImage(umsa, W * 0.035 + (W * 0.17 - lw) / 2, logoY + (logoH - lh) / 2, lw, lh);
-  } catch {
-    /* optional */
-  }
-  const committeeLogo = committeeLogoUrl(data.committeeName);
   if (committeeLogo) {
-    try {
-      const logo = await loadImage(committeeLogo);
-      ctx.drawImage(logo, W * 0.225, logoY, logoH, logoH);
-    } catch {
-      /* concept artwork is optional */
-    }
+    drawImageContain(ctx, committeeLogo, 57, 44, 171, 131);
+  } else {
+    drawFittedText(ctx, displayCode.slice(0, 2), 142, 82, 160, 54, '900', LATIN_FONT, 'center', 'ltr', brand.color);
+  }
+  drawFittedText(ctx, displayCode, 275, 43, 580, 58, '900', LATIN_FONT, 'left', 'ltr', brand.headerText);
+  drawFittedText(ctx, brand.subtitle, 278, 116, 570, 25, '700', LATIN_FONT, 'left', 'ltr', brand.headerText);
+  if (data.committeeNameFa) {
+    drawFittedText(ctx, data.committeeNameFa, 278, 153, 570, 19, '400', FONT, 'left', 'rtl', brand.headerText);
   }
 
-  // photo
-  const px = W * 0.05;
-  const py = H * 0.33;
-  const pw = W * 0.2;
-  const ph = H * 0.44;
-  ctx.fillStyle = '#e6f4f7';
-  ctx.beginPath();
-  ctx.roundRect(px, py, pw, ph, 24);
+  // Hexagonal photo frame.
+  const outerHex: Array<[number, number]> = [[450, 200], [650, 320], [650, 525], [450, 655], [250, 525], [250, 320]];
+  const middleHex: Array<[number, number]> = [[450, 215], [635, 330], [635, 515], [450, 640], [265, 515], [265, 330]];
+  const photoHex: Array<[number, number]> = [[450, 235], [620, 340], [620, 505], [450, 620], [280, 505], [280, 340]];
+  polygon(ctx, outerHex);
+  ctx.fillStyle = brand.header;
   ctx.fill();
-  let photoLoaded = false;
-  if (data.member.avatar_url) {
-    try {
-      const img = await loadImage(data.member.avatar_url);
-      ctx.save();
-      try {
-        ctx.beginPath();
-        ctx.roundRect(px, py, pw, ph, 24);
-        ctx.clip();
-        const scale = Math.max(pw / img.width, ph / img.height);
-        const dw = img.width * scale;
-        const dh = img.height * scale;
-        ctx.drawImage(img, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
-        photoLoaded = true;
-      } finally {
-        ctx.restore();
-      }
-    } catch {
-      /* fall back to initials */
-    }
-  }
-  if (!photoLoaded) {
-    ctx.fillStyle = TEAL_DARK;
-    ctx.font = '900 110px Vazirmatn, Tahoma, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.direction = 'rtl';
-    const initial = `${data.member.first_name?.[0] ?? ''}${data.member.last_name?.[0] ?? ''}`;
-    ctx.fillText(initial, px + pw / 2, py + ph / 2 - 60);
-  }
-
-  // A subtle field panel separates member data from the decorative background.
-  ctx.fillStyle = 'rgba(255,255,255,0.72)';
-  ctx.beginPath();
-  ctx.roundRect(W * 0.27, H * 0.30, W * 0.47, H * 0.60, 24);
+  polygon(ctx, middleHex);
+  ctx.fillStyle = brand.body;
   ctx.fill();
+  ctx.save();
+  polygon(ctx, photoHex);
+  ctx.clip();
+  if (avatar) {
+    drawImageCover(ctx, avatar, 280, 235, 340, 385);
+  } else {
+    ctx.fillStyle = brand.header;
+    ctx.fillRect(270, 225, 360, 410);
+    const initials = `${data.member.first_name?.[0] ?? ''}${data.member.last_name?.[0] ?? ''}`;
+    drawFittedText(ctx, initials || 'UMSA', 450, 385, 230, 76, '900', FONT, 'center', hasPersian(initials) ? 'rtl' : 'ltr', '#FFFFFF');
+  }
+  ctx.restore();
+  polygon(ctx, photoHex);
+  ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
 
-  // fields
-  const fx = W * 0.30;
-  let fy = H * 0.33;
-  const rowH = H * 0.105;
-  const field = (label: string, value: string, bold = false) => {
-    ctx.textAlign = 'right';
-    ctx.direction = 'rtl';
-    ctx.font = '400 30px Vazirmatn, Tahoma, sans-serif';
-    ctx.fillStyle = '#64748b';
-    ctx.fillText(label, fx + W * 0.42, fy);
-    ctx.font = `${bold ? '700' : '400'} 44px Vazirmatn, Tahoma, sans-serif`;
-    ctx.fillStyle = NAVY;
-    ctx.fillText(value || '—', fx + W * 0.42, fy + 38);
-    fy += rowH;
-  };
+  // Actual member position and entity code; no invented CEO/title is baked in.
+  drawBadge(ctx, 90, 590, data.member.position || 'MEMBER', brand.header);
+  drawBadge(ctx, 810, 590, code, brand.header);
 
-  field('نام و نام خانوادگی', `${data.member.first_name} ${data.member.last_name}`, true);
-  field('شماره عضویت', data.member.membership_number || '—');
-  field('ورودی', data.member.entry_year || '—');
-  field('کمیته', data.committeeName || '—');
-  field('سمت', data.member.position || '—');
-  field('اعتبار تا', toJalaliShort(data.expiryDate));
+  const fullName = `${data.member.first_name} ${data.member.last_name}`.trim();
+  drawFittedText(
+    ctx,
+    fullName.toUpperCase(),
+    450,
+    675,
+    680,
+    43,
+    '900',
+    hasPersian(fullName) ? FONT : LATIN_FONT,
+    'center',
+    hasPersian(fullName) ? 'rtl' : 'ltr',
+    '#111111',
+  );
 
-  // QR code
+  // Contact fields follow the reference's ID/email/phone arrangement.
+  drawContactLine(ctx, 'ID No', data.member.student_number || data.member.membership_number, 760);
+  drawContactLine(ctx, 'E-mail', data.member.email, 815);
+  drawContactLine(ctx, 'Phone', data.member.phone, 870);
+
+  // Compact dynamic details retain membership, entry, entity and expiry data.
+  roundedRect(ctx, 130, 910, 640, 62, 12);
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
+  ctx.fill();
+  drawFittedText(ctx, `Membership No : ${data.member.membership_number || '—'}`, 145, 921, 285, 17, '400', LATIN_FONT, 'left', 'ltr', NAVY);
+  drawFittedText(ctx, `Committee : ${code}`, 455, 921, 300, 17, '700', LATIN_FONT, 'left', 'ltr', NAVY);
+  drawFittedText(ctx, `Entry year : ${data.member.entry_year || '—'}`, 145, 948, 285, 17, '400', LATIN_FONT, 'left', 'ltr', NAVY);
+  drawFittedText(ctx, `Valid until : ${toJalaliShort(data.expiryDate)}`, 455, 948, 300, 17, '400', LATIN_FONT, 'left', 'ltr', NAVY);
+
+  // Real association and university logos remain in the footer.
+  drawFooterLogo(ctx, umsaLogo, 35, 1000, 155, 95, 'UMSA');
+  drawFooterLogo(ctx, universityLogo, 710, 990, 155, 115, 'UNIVERSITY');
+
+  // QR remains dynamic and points to the existing membership verification URL.
   try {
     const url = verifyMemberUrl(data.cardCode);
     const { default: QRCode } = await import('qrcode');
-    const qrDataUrl = await QRCode.toDataURL(url, { width: 360, margin: 1 });
-    const qrImg = await loadImage(qrDataUrl);
-    const qs = H * 0.3;
-    const qx = W * 0.78;
-    const qy = H * 0.62;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(qx - 10, qy - 10, qs + 20, qs + 20);
-    ctx.drawImage(qrImg, qx, qy, qs, qs);
-    ctx.fillStyle = '#64748b';
-    ctx.font = '400 26px Vazirmatn, Tahoma, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.direction = 'rtl';
-    ctx.fillText('اسکن برای استعلام', qx + qs / 2, qy + qs + 22);
+    const qrDataUrl = await QRCode.toDataURL(url, {
+      width: 320,
+      margin: 1,
+      color: { dark: '#101828', light: '#FFFFFF' },
+    });
+    const qrImage = await loadImage(qrDataUrl);
+    roundedRect(ctx, 390, 980, 120, 120, 10);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    drawImageContain(ctx, qrImage, 400, 985, 100, 100);
+    drawFittedText(ctx, 'SCAN TO VERIFY', 450, 1098, 160, 9, '700', LATIN_FONT, 'center', 'ltr', NAVY);
   } catch {
-    /* QR best-effort */
+    // A missing QR must not prevent PNG/PDF download of the rest of the card.
   }
 
   ctx.restore();
 
-  // border
-  ctx.beginPath();
-  ctx.roundRect(2, 2, W - 4, H - 4, r);
-  ctx.strokeStyle = NAVY;
-  ctx.lineWidth = 4;
+  ctx.save();
+  ctx.scale(CARD_W / BASE_W, CARD_H / BASE_H);
+  roundedRect(ctx, 2, 2, BASE_W - 4, BASE_H - 4, 22);
+  ctx.strokeStyle = brand.header;
+  ctx.lineWidth = 3;
   ctx.stroke();
+  ctx.restore();
 
   return canvas;
 }
@@ -221,7 +358,7 @@ export async function cardToPdfBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   const pdf = await PDFDocument.create();
   const pngBytes = await canvasToPngBlob(canvas).then((b) => b.arrayBuffer());
   const img = await pdf.embedPng(pngBytes);
-  const page = pdf.addPage([CARD_PDF_WIDTH, CARD_PDF_HEIGHT]); // 85.6 × 54 mm in points
+  const page = pdf.addPage([CARD_PDF_WIDTH, CARD_PDF_HEIGHT]); // 85.6 × 107 mm, portrait 4:5
   page.drawImage(img, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
   const bytes = await pdf.save();
   return new Blob([bytes.slice().buffer as ArrayBuffer], { type: 'application/pdf' });

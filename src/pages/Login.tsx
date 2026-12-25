@@ -33,7 +33,7 @@ export default function Login() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-umsa-tealLight via-white to-slate-100 px-4 font-vazir">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <img src={assetUrl('/logos/umsa.png')} alt="UMSA" className="mx-auto h-20 w-20 object-contain" />
+          <img src={assetUrl('/logos/umsa-login.png')} alt="UMSA" className="mx-auto h-20 w-20 object-contain" />
           <h1 className="mt-3 text-2xl font-black text-umsa-navy">سامانه مدیریت UMSA</h1>
           <p className="mt-1 text-sm text-slate-500">انجمن علمی دانشجویان پزشکی ارومیه</p>
         </div>
