@@ -137,6 +137,7 @@ $ git rev-list --objects --all | grep -i '\.pdf$'
 | حذف PDFها از همهٔ refها در تاریخچهٔ جدید | انجام شد — با `git filter-repo` روی clone تازه |
 | دستور `rev-list … \| grep -i '\.pdf$'` | خالی — در clone پاک‌شده |
 | سلامت کد (درخت فایل، تست، build) | بدون هیچ تغییر — ۱۳ تست پاس، build موفق |
-| انتشار branch پاک‌شده برای بازبینی | انجام شد — `arena/47eca07a-umsa-membership` (فقط ref جدید؛ `main` دست نخورد) |
-| force-push به `main` و حذف branch قدیمی | **منتظر تأیید صریح مالک** |
-| purge سمت GitHub (`refs/pull/1/head` و کش) | **بعد از force-push، با GitHub Support** |
+| انتشار branch پاک‌شده برای بازبینی | انجام شد — `arena/47eca07a-umsa-membership` |
+| force-push به `main` و حذف branch قدیمی | انجام شد — پس از تأیید صریح مالک در 2026-12-25، با `--force-with-lease` روی `9251b7e…` |
+| بررسی با clone تازه از GitHub | انجام شد — grep روی `--all` خالی |
+| purge سمت GitHub (`refs/pull/1/head` و کش) | **باقی‌مانده — درخواست از GitHub Support؛ تا آن زمان مخزن خصوصی بماند** |
