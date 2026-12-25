@@ -81,7 +81,22 @@ describe('local data layer', () => {
   });
 
   it('explains Supabase login errors in Persian', () => {
-    expect(authErrorMessage(new Error('Invalid login credentials'))).toContain('ایمیل یا رمز عبور');
+    expect(authErrorMessage(new Error('Invalid login credentials'))).toContain('رمز عبور');
     expect(authErrorMessage(new Error('Email not confirmed'))).toContain('تأیید نشده');
+  });
+
+  it('accepts a linked student number in local mode', async () => {
+    await seedDemoData();
+    const state = loadLocalState();
+    const profile = state.profiles.find((p) => p.email === 'member@umsa.ir')!;
+    const member = state.members.find((m) => m.id === profile.member_id)!;
+    const session = await signIn(member.student_number, 'member123');
+    expect(session.profile.email).toBe('member@umsa.ir');
+  });
+
+  it('does not guess between profiles linked to one student number', async () => {
+    await seedDemoData();
+    const state = loadLocalState();
+    await expect(signIn(state.members[0].student_number, 'admin123')).rejects.toThrow('چند حساب');
   });
 });

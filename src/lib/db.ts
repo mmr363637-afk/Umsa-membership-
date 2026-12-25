@@ -36,7 +36,7 @@ import {
   updateLocalState,
 } from './localDb';
 import { DEMO_COMMITTEES, DEMO_PASSWORDS, buildSeedState, defaultTemplates } from './seed';
-import { genCode, todayIso, uid } from './utils';
+import { genCode, toEnDigits, todayIso, uid } from './utils';
 
 export { isSupabaseConfigured };
 
@@ -64,52 +64,104 @@ export class EmailConfirmationRequiredError extends Error {
 export function authErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (/invalid login credentials/i.test(message)) {
-    return 'ایمیل یا رمز عبور نادرست است. اگر تازه ثبت‌نام کرده‌اید، ایمیل خود را تأیید کنید.';
+    return 'ایمیل/شماره دانشجویی یا رمز عبور نادرست است. اگر تازه ثبت‌نام کرده‌اید، ایمیل خود را تأیید کنید.';
   }
   if (/email not confirmed/i.test(message)) {
     return 'ایمیل شما هنوز تأیید نشده است. ایمیل تأیید را بررسی کنید و سپس تلاش کنید.';
   }
   if (/user not found/i.test(message)) {
-    return 'کاربری با این ایمیل در این پروژه یافت نشد.';
+    return 'کاربری با این ایمیل یا شماره دانشجویی در این پروژه یافت نشد.';
   }
   return message || 'خطا در ورود';
 }
 
-export async function signIn(email: string, password: string): Promise<SessionUser> {
+function normalizeStudentNumber(value: string): string {
+  return toEnDigits(value).replace(/[\s-]/g, '');
+}
+
+async function completeSignIn(
+  sb: NonNullable<ReturnType<typeof getSupabase>>,
+  userId: string,
+  email: string,
+): Promise<SessionUser> {
+  const profile = await fetchProfileById(userId);
+  if (!profile) {
+    await sb.auth.signOut();
+    throw new Error('پروفایل کاربری یافت نشد. با مدیر سیستم تماس بگیرید.');
+  }
+  if (!profile.is_active) {
+    await sb.auth.signOut();
+    throw new Error('حساب کاربری شما غیرفعال شده است.');
+  }
+  if (profile.role === 'super_admin') await ensureBaseData();
+  return { profile, email };
+}
+
+export async function signIn(identifier: string, password: string): Promise<SessionUser> {
   const sb = getSupabase();
   if (sb) {
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(authErrorMessage(error));
-    const profile = await fetchProfileById(data.user.id);
-    if (!profile) {
-      await sb.auth.signOut();
-      throw new Error('پروفایل کاربری یافت نشد. با مدیر سیستم تماس بگیرید.');
+    let userId: string;
+    let loginEmail = identifier;
+    if (identifier.includes('@')) {
+      const { data, error } = await sb.auth.signInWithPassword({ email: identifier, password });
+      if (error) throw new Error(authErrorMessage(error));
+      userId = data.user.id;
+      loginEmail = data.user.email ?? identifier;
+    } else {
+      // Student numbers are resolved only inside the server function. The
+      // browser never receives member/profile rows or an email on failure.
+      const { data, error } = await sb.functions.invoke('umsa-login', {
+        body: { identifier, password },
+      });
+      if (error || !data?.access_token || !data?.refresh_token || !data?.user_id) {
+        throw new Error(authErrorMessage(new Error('Invalid login credentials')));
+      }
+      const { error: sessionError } = await sb.auth.setSession({
+        access_token: data.access_token,
+        refresh_token: data.refresh_token,
+      });
+      if (sessionError) throw new Error(authErrorMessage(sessionError));
+      const { data: userData, error: userError } = await sb.auth.getUser();
+      if (userError || !userData.user) {
+        throw new Error(authErrorMessage(new Error('Invalid login credentials')));
+      }
+      userId = userData.user.id;
+      loginEmail = userData.user.email ?? '';
     }
-    if (!profile.is_active) {
-      await sb.auth.signOut();
-      throw new Error('حساب کاربری شما غیرفعال شده است.');
-    }
-    if (profile.role === 'super_admin') await ensureBaseData();
-    return { profile, email };
+    return completeSignIn(sb, userId, loginEmail);
   }
   // Local mode. Seed the bundled demo accounts only when the local database
   // is still untouched; an explicitly cleared database stays empty.
+  const emailIdentifier = identifier.trim().toLowerCase();
   let state = loadLocalState();
   if (
     state.profiles.length === 0 &&
     !localStorage.getItem(LOCAL_EMPTY_KEY) &&
-    DEMO_PASSWORDS[email.toLowerCase()] === password
+    DEMO_PASSWORDS[emailIdentifier] === password
   ) {
     await seedDemoData();
     state = loadLocalState();
   }
   const passwords = loadLocalPasswords();
-  const profile = state.profiles.find((p) => p.email.toLowerCase() === email.toLowerCase());
-  if (!profile) throw new Error('کاربری با این ایمیل یافت نشد.');
-  if (passwords[email.toLowerCase()] !== password) throw new Error('رمز عبور اشتباه است.');
+  let profile = state.profiles.find((p) => p.email.toLowerCase() === emailIdentifier);
+  if (!profile) {
+    const studentNumber = normalizeStudentNumber(identifier);
+    const memberIds = new Set(
+      state.members
+        .filter((m) => normalizeStudentNumber(m.student_number) === studentNumber)
+        .map((m) => m.id),
+    );
+    const matches = state.profiles.filter((p) => p.member_id && memberIds.has(p.member_id));
+    if (matches.length > 1) {
+      throw new Error('این شماره با چند حساب مرتبط است؛ لطفاً با ایمیل وارد شوید.');
+    }
+    profile = matches[0];
+  }
+  if (!profile) throw new Error('کاربری با این ایمیل یا شماره دانشجویی یافت نشد.');
+  if (passwords[profile.email.toLowerCase()] !== password) throw new Error('رمز عبور اشتباه است.');
   if (!profile.is_active) throw new Error('حساب کاربری شما غیرفعال شده است.');
-  localStorage.setItem(LOCAL_SESSION_KEY, email.toLowerCase());
-  return { profile, email };
+  localStorage.setItem(LOCAL_SESSION_KEY, profile.email.toLowerCase());
+  return { profile, email: profile.email };
 }
 
 export async function signUp(email: string, password: string, fullName: string): Promise<SessionUser> {

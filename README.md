@@ -37,6 +37,8 @@ npm run dev
 - در Supabase، تأیید ایمیل اجباری است؛ اگر بلافاصله بعد از ثبت‌نام خطای ورود دیدید، ابتدا ایمیل تأیید را بررسی کنید.
 - در حالت محلی، حساب و رمز فقط در همان مرورگر و همان origin ذخیره می‌شوند؛ تغییر مرورگر، incognito یا پاک کردن site data باعث «کاربر یافت نشد» می‌شود.
 - پیام `Invalid login credentials` لزوماً به معنی نبودن کاربر نیست؛ ایمیل، رمز و پروژهٔ Supabase متصل به نسخهٔ منتشرشده را بررسی کنید. رمز را در چت یا مخزن قرار ندهید.
+- ورود با ایمیل یا شمارهٔ دانشجوییِ linked member پشتیبانی می‌شود. در Supabase، تابع سرور `umsa-login` شماره را resolve می‌کند و فقط پس از تأیید رمز، توکن session می‌دهد؛ ایمیل یا ردیف عضو در پاسخ خطا برنمی‌گردد.
+- برای endpoint عمومی ورود با شماره، rate limit edge/WAF در production توصیه می‌شود؛ کلید service_role فقط داخل Edge Function است و هرگز به مرورگر نمی‌رود.
 
 برای ثبت اولین کاربر واقعی در حالت محلی، صفحه ثبت‌نام را باز کنید؛ اولین کاربر مدیر کل می‌شود و تنظیمات پایه ساخته می‌شود.
 
@@ -126,4 +128,5 @@ npm audit --omit=dev
 - `supabase/schema.sql`: دیتابیس، RLS، storage خصوصی و توابع استعلام عمومی
 - `supabase/migrations`: migrationهای افزایشی فقط برای اشیای `umsa_` و bucket اختصاصی
 - `supabase/functions/umsa-create-user/index.ts`: ساخت امن Auth user توسط super admin
+- `supabase/functions/umsa-login/index.ts`: ورود با شمارهٔ دانشجویی با verification رمز در سرور و بدون افشای ایمیل در خطا
 - `.github/workflows/pages.yml`: build و انتشار static روی GitHub Pages
