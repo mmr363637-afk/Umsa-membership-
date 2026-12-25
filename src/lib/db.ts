@@ -98,20 +98,22 @@ async function completeSignIn(
 }
 
 export async function signIn(identifier: string, password: string): Promise<SessionUser> {
+  const loginIdentifier = identifier.trim();
+  if (!loginIdentifier) throw new Error('ایمیل یا شماره دانشجویی را وارد کنید.');
   const sb = getSupabase();
   if (sb) {
     let userId: string;
-    let loginEmail = identifier;
-    if (identifier.includes('@')) {
-      const { data, error } = await sb.auth.signInWithPassword({ email: identifier, password });
+    let loginEmail = loginIdentifier;
+    if (loginIdentifier.includes('@')) {
+      const { data, error } = await sb.auth.signInWithPassword({ email: loginIdentifier, password });
       if (error) throw new Error(authErrorMessage(error));
       userId = data.user.id;
-      loginEmail = data.user.email ?? identifier;
+      loginEmail = data.user.email ?? loginIdentifier;
     } else {
       // Student numbers are resolved only inside the server function. The
       // browser never receives member/profile rows or an email on failure.
       const { data, error } = await sb.functions.invoke('umsa-login', {
-        body: { identifier, password },
+        body: { identifier: loginIdentifier, password },
       });
       if (error || !data?.access_token || !data?.refresh_token || !data?.user_id) {
         throw new Error(authErrorMessage(new Error('Invalid login credentials')));
@@ -132,20 +134,37 @@ export async function signIn(identifier: string, password: string): Promise<Sess
   }
   // Local mode. Seed the bundled demo accounts only when the local database
   // is still untouched; an explicitly cleared database stays empty.
-  const emailIdentifier = identifier.trim().toLowerCase();
+  const emailIdentifier = loginIdentifier.toLowerCase();
   let state = loadLocalState();
-  if (
-    state.profiles.length === 0 &&
-    !localStorage.getItem(LOCAL_EMPTY_KEY) &&
-    DEMO_PASSWORDS[emailIdentifier] === password
-  ) {
-    await seedDemoData();
-    state = loadLocalState();
+  if (state.profiles.length === 0 && !localStorage.getItem(LOCAL_EMPTY_KEY)) {
+    let shouldSeed = DEMO_PASSWORDS[emailIdentifier] === password;
+    if (!shouldSeed && !loginIdentifier.includes('@')) {
+      // A fresh browser also supports a bundled demo student number. Build
+      // only the in-memory fixture for matching; never seed real Supabase data.
+      const demoState = buildSeedState();
+      const studentNumber = normalizeStudentNumber(loginIdentifier);
+      const demoMemberIds = new Set(
+        demoState.members
+          .filter((m) => normalizeStudentNumber(m.student_number) === studentNumber)
+          .map((m) => m.id),
+      );
+      shouldSeed = demoState.profiles.some(
+        (p) =>
+          p.member_id &&
+          demoMemberIds.has(p.member_id) &&
+          DEMO_PASSWORDS[p.email.toLowerCase()] === password,
+      );
+    }
+    if (shouldSeed) {
+      await seedDemoData();
+      state = loadLocalState();
+    }
   }
   const passwords = loadLocalPasswords();
   let profile = state.profiles.find((p) => p.email.toLowerCase() === emailIdentifier);
   if (!profile) {
-    const studentNumber = normalizeStudentNumber(identifier);
+    const studentNumber = normalizeStudentNumber(loginIdentifier);
+    if (!studentNumber) throw new Error('ایمیل یا شماره دانشجویی را وارد کنید.');
     const memberIds = new Set(
       state.members
         .filter((m) => normalizeStudentNumber(m.student_number) === studentNumber)

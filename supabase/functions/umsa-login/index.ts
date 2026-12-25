@@ -10,7 +10,7 @@ const INVALID_LOGIN = 'Invalid login credentials';
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
 }
 
@@ -30,6 +30,7 @@ function toArDigits(value: string): string {
 
 function studentNumberVariants(identifier: string): string[] {
   const normalized = normalizeDigits(identifier).replace(/[\s-]/g, '');
+  if (!normalized) return [];
   return [...new Set([identifier, identifier.trim(), normalized, toFaDigits(normalized), toArDigits(normalized)])];
 }
 
@@ -80,6 +81,7 @@ Deno.serve(async (request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const variants = studentNumberVariants(identifier);
+    if (variants.length === 0) return json({ error: INVALID_LOGIN }, 401);
     const { data: members, error: memberError } = await adminClient
       .from('umsa_members')
       .select('id, student_number')

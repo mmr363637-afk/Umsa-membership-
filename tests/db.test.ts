@@ -10,6 +10,7 @@ import {
   updateCertificate,
 } from '../src/lib/db';
 import { loadLocalState } from '../src/lib/localDb';
+import { buildSeedState } from '../src/lib/seed';
 import type { NewMember } from '../src/lib/types';
 
 class MemoryStorage {
@@ -85,12 +86,21 @@ describe('local data layer', () => {
     expect(authErrorMessage(new Error('Email not confirmed'))).toContain('تأیید نشده');
   });
 
-  it('accepts a linked student number in local mode', async () => {
-    await seedDemoData();
-    const state = loadLocalState();
-    const profile = state.profiles.find((p) => p.email === 'member@umsa.ir')!;
-    const member = state.members.find((m) => m.id === profile.member_id)!;
+  it('accepts a linked student number on a fresh local demo', async () => {
+    const demo = buildSeedState();
+    const profile = demo.profiles.find((p) => p.email === 'member@umsa.ir')!;
+    const member = demo.members.find((m) => m.id === profile.member_id)!;
     const session = await signIn(member.student_number, 'member123');
+    expect(session.profile.email).toBe('member@umsa.ir');
+  });
+
+  it('normalizes Latin digits in a local student number', async () => {
+    const demo = buildSeedState();
+    const profile = demo.profiles.find((p) => p.email === 'member@umsa.ir')!;
+    const member = demo.members.find((m) => m.id === profile.member_id)!;
+    const latinNumber = member.student_number
+      .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+    const session = await signIn(latinNumber, 'member123');
     expect(session.profile.email).toBe('member@umsa.ir');
   });
 
