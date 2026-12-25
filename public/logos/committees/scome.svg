@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">SCOME — UMSA</title>
+  <circle cx="256" cy="256" r="248" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="218" fill="none" stroke="#0E8FA8" stroke-width="24" stroke-linecap="round" stroke-dasharray="310 44" transform="rotate(-90 256 256)"/>
+  <circle cx="256" cy="256" r="178" fill="#0E8FA8" opacity=".08"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M126 184 256 118l130 66-130 66z" fill="#16324F"/>
+      <path d="M178 211v67c0 34 156 34 156 0v-67" fill="none" stroke="#16324F" stroke-width="18" stroke-linecap="round"/>
+      <path d="M386 184v91c0 48-62 48-62 48" fill="none" stroke="#0E8FA8" stroke-width="16" stroke-linecap="round"/>
+      <circle cx="324" cy="323" r="13" fill="#0E8FA8"/>
+    </g>
+  <text x="256" y="438" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" letter-spacing="4" fill="#16324F">SCOME</text>
+</svg>

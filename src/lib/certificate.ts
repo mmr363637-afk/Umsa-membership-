@@ -10,8 +10,7 @@ import { verifyCertificateUrl } from './supabase';
 export const CERT_W = 2480; // A4 landscape @ ~212dpi
 export const CERT_H = 1754;
 
-const TEAL = '#0e8fa8';
-const RED = '#e63946';
+const TEAL = '#0E8FA8';
 
 export interface CertificateVariables {
   first_name: string;
@@ -105,91 +104,74 @@ function drawTextBlock(ctx: CanvasRenderingContext2D, block: TextBlock, vars: Ce
   });
 }
 
-/** Draw the built-in UMSA certificate background (inspired by the official samples). */
+/** Draw the built-in UMSA certificate background using the shared brand palette. */
 async function drawUmsaBackground(ctx: CanvasRenderingContext2D, W: number, H: number, dateText: string) {
-  // base
-  ctx.fillStyle = '#ffffff';
+  const navy = '#16324F';
+  const coral = '#E76F51';
+  ctx.fillStyle = '#F8FAFC';
   ctx.fillRect(0, 0, W, H);
 
-  // top-left teal block with diagonal cut
+  // A compact header leaves the content area calm and readable.
+  ctx.fillStyle = navy;
+  ctx.fillRect(0, 0, W, H * 0.115);
   ctx.fillStyle = TEAL;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(W * 0.52, 0);
-  ctx.lineTo(W * 0.36, H * 0.13);
-  ctx.lineTo(0, H * 0.13);
+  ctx.lineTo(W * 0.48, 0);
+  ctx.lineTo(W * 0.36, H * 0.115);
+  ctx.lineTo(0, H * 0.115);
   ctx.closePath();
   ctx.fill();
+  ctx.fillStyle = coral;
+  ctx.fillRect(0, H * 0.115, W, 8);
 
-  // red line along the diagonal
-  ctx.strokeStyle = RED;
-  ctx.lineWidth = 10;
+  // Decorative geometry stays at the edge and never covers text or QR codes.
+  ctx.fillStyle = 'rgba(14,143,168,0.07)';
   ctx.beginPath();
-  ctx.moveTo(W * 0.52, 0);
-  ctx.lineTo(W * 0.36, H * 0.13);
-  ctx.stroke();
-
-  // top-right teal strip
+  ctx.moveTo(W * 0.94, H * 0.18);
+  ctx.lineTo(W, H * 0.18);
+  ctx.lineTo(W, H * 0.48);
+  ctx.lineTo(W * 0.97, H * 0.39);
+  ctx.closePath();
+  ctx.fill();
   ctx.fillStyle = TEAL;
-  ctx.fillRect(W * 0.62, 0, W * 0.38, H * 0.035);
-  ctx.fillStyle = RED;
-  ctx.fillRect(W * 0.62, H * 0.035, W * 0.38, 8);
+  ctx.fillRect(W * 0.025, H * 0.20, 6, H * 0.60);
 
-  // bottom teal strip + red line
-  ctx.fillStyle = TEAL;
+  ctx.fillStyle = navy;
   ctx.fillRect(0, H * 0.965, W, H * 0.035);
-  ctx.fillStyle = RED;
+  ctx.fillStyle = TEAL;
   ctx.fillRect(0, H * 0.955, W, 8);
 
-  // geometric shapes bottom-right
-  const gx = W * 0.88;
-  const gy = H * 0.62;
-  const s = H * 0.34;
-  ctx.fillStyle = '#0b7285';
-  ctx.beginPath();
-  ctx.moveTo(gx, gy);
-  ctx.lineTo(gx + s * 0.55, gy + s * 0.2);
-  ctx.lineTo(gx + s * 0.1, gy + s * 0.9);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#3db6c9';
-  ctx.beginPath();
-  ctx.moveTo(gx + s * 0.1, gy + s * 0.9);
-  ctx.lineTo(gx + s * 0.55, gy + s * 0.2);
-  ctx.lineTo(gx + s * 0.75, gy + s * 0.55);
-  ctx.lineTo(gx + s * 0.3, gy + s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#7fd1dd';
-  ctx.beginPath();
-  ctx.moveTo(gx + s * 0.55, gy + s * 0.2);
-  ctx.lineTo(gx + s * 0.95, gy + s * 0.35);
-  ctx.lineTo(gx + s * 0.75, gy + s * 0.55);
-  ctx.closePath();
-  ctx.fill();
-
-  // date in teal block
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#FFFFFF';
   ctx.font = `700 ${Math.round(H * 0.032)}px Vazirmatn, Tahoma, sans-serif`;
   ctx.textAlign = 'left';
   ctx.direction = 'ltr';
   ctx.textBaseline = 'top';
   ctx.fillText(`DATE:${dateText}`, W * 0.04, H * 0.045);
 
-  // logos top-right
+  // Logo plates keep the official marks readable on the dark header.
   try {
     const [umsa, uni] = await Promise.all([
       loadImage(assetUrl('/logos/umsa.png')),
       loadImage(assetUrl('/logos/university.png')),
     ]);
-    const lh = H * 0.085;
+    const lh = H * 0.072;
+    const uh = H * 0.082;
     const uw = (umsa.width / umsa.height) * lh;
-    ctx.drawImage(umsa, W * 0.66, H * 0.045, uw, lh);
-    const uh = H * 0.095;
     const unw = (uni.width / uni.height) * uh;
-    ctx.drawImage(uni, W * 0.66 + uw + W * 0.015, H * 0.035, unw, uh);
+    const gap = W * 0.012;
+    const panelX = W * 0.64;
+    const panelY = H * 0.022;
+    const panelW = uw + unw + gap + W * 0.018;
+    const panelH = H * 0.085;
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.beginPath();
+    ctx.roundRect(panelX, panelY, panelW, panelH, 18);
+    ctx.fill();
+    ctx.drawImage(umsa, panelX + W * 0.009, panelY + (panelH - lh) / 2, uw, lh);
+    ctx.drawImage(uni, panelX + uw + gap + W * 0.009, panelY + (panelH - uh) / 2, unw, uh);
   } catch {
-    // logos are optional decoration
+    // Logos are optional decoration; the certificate remains usable without them.
   }
 }
 

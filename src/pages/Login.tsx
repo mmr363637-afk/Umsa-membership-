@@ -75,6 +75,12 @@ export default function Login() {
           </p>
         </form>
 
+        {isSupabaseConfigured && (
+          <p className="mt-4 text-center text-xs leading-6 text-slate-500">
+            اگر تازه ثبت‌نام کرده‌اید، ابتدا ایمیل خود را تأیید کنید.
+          </p>
+        )}
+
         {!isSupabaseConfigured && (
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-800">
             <div className="mb-1 font-bold">حساب‌های آزمایشی (حالت محلی):</div>

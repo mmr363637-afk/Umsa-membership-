@@ -35,3 +35,6 @@ pnpm-debug.log*
 
 # Personal certificate samples must not be published with the app.
 *.pdf
+
+# Local Drive/reference downloads may contain personal samples; never commit them.
+/google_drive/

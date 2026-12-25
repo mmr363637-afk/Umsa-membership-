@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">SCOPH — UMSA</title>
+  <circle cx="256" cy="256" r="248" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="218" fill="none" stroke="#2A9D8F" stroke-width="24" stroke-linecap="round" stroke-dasharray="310 44" transform="rotate(-90 256 256)"/>
+  <circle cx="256" cy="256" r="178" fill="#2A9D8F" opacity=".08"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M256 318C190 278 154 242 154 199c0-42 54-57 82-20l20 27 20-27c28-37 82-22 82 20 0 43-36 79-102 119z" fill="#2A9D8F"/>
+      <path d="M142 294c28 70 70 105 126 105 42 0 76-18 102-48" fill="none" stroke="#16324F" stroke-width="18" stroke-linecap="round"/>
+      <path d="M174 333c18 25 43 40 75 40" fill="none" stroke="#2A9D8F" stroke-width="14" stroke-linecap="round"/>
+    </g>
+  <text x="256" y="438" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" letter-spacing="4" fill="#16324F">SCOPH</text>
+</svg>

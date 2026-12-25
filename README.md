@@ -32,13 +32,19 @@ npm run dev
 
 **حالت محلی فقط برای آزمایش است.** رمزهای محلی در `localStorage` امن نیستند و داده‌ها فقط در همان مرورگر باقی می‌مانند. برای استفاده رسمی حتماً Supabase را فعال کنید و داده‌های آزمایشی را از اطلاعات واقعی جدا نگه دارید.
 
+### عیب‌یابی ورود
+
+- در Supabase، تأیید ایمیل اجباری است؛ اگر بلافاصله بعد از ثبت‌نام خطای ورود دیدید، ابتدا ایمیل تأیید را بررسی کنید.
+- در حالت محلی، حساب و رمز فقط در همان مرورگر و همان origin ذخیره می‌شوند؛ تغییر مرورگر، incognito یا پاک کردن site data باعث «کاربر یافت نشد» می‌شود.
+- پیام `Invalid login credentials` لزوماً به معنی نبودن کاربر نیست؛ ایمیل، رمز و پروژهٔ Supabase متصل به نسخهٔ منتشرشده را بررسی کنید. رمز را در چت یا مخزن قرار ندهید.
+
 برای ثبت اولین کاربر واقعی در حالت محلی، صفحه ثبت‌نام را باز کنید؛ اولین کاربر مدیر کل می‌شود و تنظیمات پایه ساخته می‌شود.
 
 ## راه‌اندازی Supabase
 
 1. در Supabase Dashboard پروژه خود را بسازید یا پروژه موجود را انتخاب کنید.
 2. فایل `supabase/schema.sql` را در SQL Editor اجرا کنید یا به‌عنوان migration به پروژه اعمال نمایید. تمامی جدول‌های این سامانه با پیشوند `umsa_` ساخته می‌شوند تا با سایر برنامه‌های پروژه تداخل نداشته باشند.
-3. فایل `.env.example` را به `.env.local` کپی کنید و مقادیر زیر را از **Project Settings → API** بگیرید:
+3. فایل `.env.example` را به `.env.local` کپی کنید و مقادیر زیر را از **Connect** یا **Settings → API Keys → Publishable and secret API keys** بگیرید. برای مرورگر فقط کلید **publishable** را استفاده کنید؛ کلید secret/service_role هرگز در frontend نیست:
 
    ```env
    VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
@@ -104,6 +110,10 @@ npm audit --omit=dev
 2. متغیرهای `VITE_SUPABASE_URL`، `VITE_SUPABASE_ANON_KEY` و `VITE_SITE_URL` را در Environment Variables تنظیم کنید.
 3. Build Command: `npm run build` و Output Directory: `dist`.
 4. فایل `vercel.json` برای مسیرهای SPA تنظیم شده است.
+
+## پیش‌نمایش طراحی
+
+فایل `public/design-preview.html` یک concept preview از لوگوهای بخش‌ها، گواهی و کارت عضویت با دادهٔ فرضی است. artworkهای vector در `public/logos/committees/` قرار دارند و قبل از جایگزینی برند رسمی باید تأیید شوند. نمونه‌های Drive و PDFهای شخصی در این پیش‌نمایش استفاده نشده‌اند.
 
 ## ساختار کد
 

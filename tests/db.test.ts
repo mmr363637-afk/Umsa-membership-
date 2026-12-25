@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  authErrorMessage,
   createMember,
   getSession,
   issueCertificate,
@@ -77,5 +78,10 @@ describe('local data layer', () => {
     const first = await issueCertificate(input);
     const second = await issueCertificate(input);
     expect(first.code).not.toBe(second.code);
+  });
+
+  it('explains Supabase login errors in Persian', () => {
+    expect(authErrorMessage(new Error('Invalid login credentials'))).toContain('ایمیل یا رمز عبور');
+    expect(authErrorMessage(new Error('Email not confirmed'))).toContain('تأیید نشده');
   });
 });

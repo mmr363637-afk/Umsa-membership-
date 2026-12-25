@@ -60,11 +60,26 @@ export class EmailConfirmationRequiredError extends Error {
   }
 }
 
+/** Keep Supabase's technical errors out of the Persian login form. */
+export function authErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (/invalid login credentials/i.test(message)) {
+    return 'ایمیل یا رمز عبور نادرست است. اگر تازه ثبت‌نام کرده‌اید، ایمیل خود را تأیید کنید.';
+  }
+  if (/email not confirmed/i.test(message)) {
+    return 'ایمیل شما هنوز تأیید نشده است. ایمیل تأیید را بررسی کنید و سپس تلاش کنید.';
+  }
+  if (/user not found/i.test(message)) {
+    return 'کاربری با این ایمیل در این پروژه یافت نشد.';
+  }
+  return message || 'خطا در ورود';
+}
+
 export async function signIn(email: string, password: string): Promise<SessionUser> {
   const sb = getSupabase();
   if (sb) {
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(authErrorMessage(error));
     const profile = await fetchProfileById(data.user.id);
     if (!profile) {
       await sb.auth.signOut();
