@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { canManageActivity, canManageCertificate, canManageMember, canViewMember } from '../src/lib/permissions';
+import type { Profile } from '../src/lib/types';
+
+function profile(role: Profile['role'], committee_id: string | null = 'committee-a', member_id: string | null = null): Profile {
+  return {
+    id: 'auth-user', email: 'user@example.com', full_name: 'کاربر آزمایشی', role,
+    committee_id, member_id, is_active: true, created_at: '2026-01-01T00:00:00Z',
+  };
+}
+
+describe('role scope', () => {
+  it('limits committee heads to their own committee', () => {
+    const head = profile('committee_head', 'committee-a');
+    expect(canManageActivity(head, { committee_id: 'committee-a' })).toBe(true);
+    expect(canManageActivity(head, { committee_id: 'committee-b' })).toBe(false);
+    expect(canManageActivity(head, { committee_id: null })).toBe(false);
+    expect(canManageMember(head, { committee_id: 'committee-a' })).toBe(true);
+    expect(canManageMember(head, { committee_id: 'committee-b' })).toBe(false);
+    expect(canManageActivity(profile('committee_head', null), { committee_id: null })).toBe(false);
+  });
+
+  it('allows managers and PR to manage certificates but not ordinary members', () => {
+    const activity = { committee_id: 'committee-a' };
+    expect(canManageCertificate(profile('super_admin', null), activity)).toBe(true);
+    expect(canManageCertificate(profile('secretary', null), activity)).toBe(true);
+    expect(canManageCertificate(profile('pr', 'committee-b'), activity)).toBe(true);
+    expect(canManageCertificate(profile('member', 'committee-a'), activity)).toBe(false);
+    expect(canManageCertificate(profile('committee_head', 'committee-a'), activity)).toBe(true);
+    expect(canManageCertificate(profile('committee_head', 'committee-b'), activity)).toBe(false);
+  });
+
+  it('allows a member to open only the linked member profile', () => {
+    const member = profile('member', 'committee-a', 'member-a');
+    expect(canViewMember(member, { id: 'member-a', committee_id: 'committee-a' })).toBe(true);
+    expect(canViewMember(member, { id: 'member-b', committee_id: 'committee-a' })).toBe(false);
+  });
+});

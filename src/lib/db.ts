@@ -1,0 +1,971 @@
+// ─── Data layer ──────────────────────────────────────────────────────────────
+// Works in two modes:
+//  1. Supabase mode (when VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are set)
+//  2. Local mode (localStorage) — fully functional offline/demo mode
+//
+// All pages talk to this module only.
+
+import type {
+  Activity,
+  ActivityPerson,
+  Certificate,
+  CertificateTemplate,
+  Committee,
+  DbState,
+  Member,
+  MemberRecord,
+  MembershipCard,
+  NewActivity,
+  NewActivityPerson,
+  NewCertificate,
+  NewMember,
+  NewRecord,
+  NewTemplate,
+  Profile,
+  PublicCertificate,
+  PublicMembership,
+  Role,
+} from './types';
+import { getSupabase, isSupabaseConfigured, siteUrl } from './supabase';
+import {
+  clearLocalPasswords,
+  loadLocalPasswords,
+  loadLocalState,
+  saveLocalPassword,
+  saveLocalState,
+  updateLocalState,
+} from './localDb';
+import { DEMO_COMMITTEES, DEMO_PASSWORDS, buildSeedState, defaultTemplates } from './seed';
+import { genCode, todayIso, uid } from './utils';
+
+export { isSupabaseConfigured };
+
+// Keep UMSA tables separate from any other application in the same project.
+const umsaTable = (name: string) => `umsa_${name}`;
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+
+export interface SessionUser {
+  profile: Profile;
+  email: string;
+}
+
+const LOCAL_SESSION_KEY = 'umsa-local-session';
+const LOCAL_EMPTY_KEY = 'umsa-local-empty';
+
+export class EmailConfirmationRequiredError extends Error {
+  constructor() {
+    super('ثبت‌نام انجام شد؛ برای ورود ابتدا ایمیل خود را تأیید کنید.');
+    this.name = 'EmailConfirmationRequiredError';
+  }
+}
+
+export async function signIn(email: string, password: string): Promise<SessionUser> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(error.message);
+    const profile = await fetchProfileById(data.user.id);
+    if (!profile) {
+      await sb.auth.signOut();
+      throw new Error('پروفایل کاربری یافت نشد. با مدیر سیستم تماس بگیرید.');
+    }
+    if (!profile.is_active) {
+      await sb.auth.signOut();
+      throw new Error('حساب کاربری شما غیرفعال شده است.');
+    }
+    if (profile.role === 'super_admin') await ensureBaseData();
+    return { profile, email };
+  }
+  // Local mode. Seed the bundled demo accounts only when the local database
+  // is still untouched; an explicitly cleared database stays empty.
+  let state = loadLocalState();
+  if (
+    state.profiles.length === 0 &&
+    !localStorage.getItem(LOCAL_EMPTY_KEY) &&
+    DEMO_PASSWORDS[email.toLowerCase()] === password
+  ) {
+    await seedDemoData();
+    state = loadLocalState();
+  }
+  const passwords = loadLocalPasswords();
+  const profile = state.profiles.find((p) => p.email.toLowerCase() === email.toLowerCase());
+  if (!profile) throw new Error('کاربری با این ایمیل یافت نشد.');
+  if (passwords[email.toLowerCase()] !== password) throw new Error('رمز عبور اشتباه است.');
+  if (!profile.is_active) throw new Error('حساب کاربری شما غیرفعال شده است.');
+  localStorage.setItem(LOCAL_SESSION_KEY, email.toLowerCase());
+  return { profile, email };
+}
+
+export async function signUp(email: string, password: string, fullName: string): Promise<SessionUser> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName, app: 'umsa' }, emailRedirectTo: siteUrl() },
+    });
+    if (error) throw new Error(error.message);
+    if (!data.user) throw new Error('ثبت‌نام انجام نشد؛ لطفاً دوباره تلاش کنید.');
+    if (!data.session) throw new EmailConfirmationRequiredError();
+    const profile = await fetchProfileById(data.user.id);
+    if (!profile) throw new Error('پروفایل کاربری ساخته نشد. با مدیر سیستم تماس بگیرید.');
+    if (profile.role === 'super_admin') await ensureBaseData();
+    return { profile, email: data.user.email ?? email };
+  }
+  const state = loadLocalState();
+  if (state.profiles.some((p) => p.email.toLowerCase() === email.toLowerCase())) {
+    throw new Error('این ایمیل قبلاً ثبت شده است.');
+  }
+  const isFirst = state.profiles.length === 0;
+  const profile: Profile = {
+    id: uid(),
+    email,
+    full_name: fullName,
+    role: isFirst ? 'super_admin' : 'member',
+    committee_id: null,
+    member_id: null,
+    is_active: true,
+    created_at: new Date().toISOString(),
+  };
+  updateLocalState((s) => {
+    s.profiles.push(profile);
+  });
+  if (isFirst) await ensureBaseData();
+  saveLocalPassword(email, password);
+  localStorage.removeItem(LOCAL_EMPTY_KEY);
+  localStorage.setItem(LOCAL_SESSION_KEY, email.toLowerCase());
+  return { profile, email };
+}
+
+export async function signOut(): Promise<void> {
+  const sb = getSupabase();
+  if (sb) {
+    await sb.auth.signOut();
+    return;
+  }
+  localStorage.removeItem(LOCAL_SESSION_KEY);
+}
+
+export async function getSession(): Promise<SessionUser | null> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) return null;
+    const profile = await fetchProfileById(data.session.user.id);
+    if (!profile || !profile.is_active) {
+      await sb.auth.signOut();
+      return null;
+    }
+    if (profile.role === 'super_admin') await ensureBaseData();
+    return { profile, email: data.session.user.email ?? '' };
+  }
+  const email = localStorage.getItem(LOCAL_SESSION_KEY);
+  if (!email) return null;
+  const state = loadLocalState();
+  const profile = state.profiles.find((p) => p.email.toLowerCase() === email);
+  if (!profile || !profile.is_active) {
+    localStorage.removeItem(LOCAL_SESSION_KEY);
+    return null;
+  }
+  return { profile, email };
+}
+
+async function fetchProfileById(id: string): Promise<Profile | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  const { data, error } = await sb.from(umsaTable('profiles')).select('*').eq('id', id).single();
+  if (error || !data) return null;
+  return data as Profile;
+}
+
+let baseDataPromise: Promise<void> | null = null;
+
+function isDuplicateError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /duplicate|unique|تکراری/i.test(message);
+}
+
+/** Create non-personal base configuration for a new Supabase installation. */
+async function initializeBaseData(): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    const state = loadLocalState();
+    if (state.committees.length === 0) {
+      for (const committee of DEMO_COMMITTEES) {
+        try {
+          await createCommittee({ ...committee, is_active: true });
+        } catch (error) {
+          if (!isDuplicateError(error)) throw error;
+        }
+      }
+    }
+    if (state.templates.length === 0) {
+      for (const template of defaultTemplates()) {
+        await createTemplate({
+          name: template.name,
+          type: template.type,
+          background_url: template.background_url,
+          layout: template.layout,
+          is_default: template.is_default,
+        });
+      }
+    }
+    return;
+  }
+  const [committees, templates] = await Promise.all([listCommittees(), listTemplates()]);
+  if (committees.length === 0) {
+    for (const committee of DEMO_COMMITTEES) {
+      try {
+        await createCommittee({ ...committee, is_active: true });
+      } catch (error) {
+        if (!isDuplicateError(error)) throw error;
+      }
+    }
+  }
+  if (templates.length === 0) {
+    for (const template of defaultTemplates()) {
+      try {
+        await createTemplate({
+          name: template.name,
+          type: template.type,
+          background_url: template.background_url,
+          layout: template.layout,
+          is_default: template.is_default,
+        });
+      } catch (error) {
+        if (!isDuplicateError(error)) throw error;
+      }
+    }
+  }
+}
+
+/** Share one initialization promise across StrictMode and concurrent callers. */
+async function ensureBaseData(): Promise<void> {
+  if (!baseDataPromise) {
+    baseDataPromise = initializeBaseData().catch((error) => {
+      baseDataPromise = null;
+      throw error;
+    });
+  }
+  return baseDataPromise;
+}
+
+// ─── Generic state access ────────────────────────────────────────────────────
+
+export async function getAllState(): Promise<DbState> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState();
+  const tables = [
+    'committees', 'members', 'activities', 'activity_people',
+    'certificate_templates', 'certificates', 'member_records', 'membership_cards', 'profiles',
+  ] as const;
+  const results = await Promise.all(tables.map((t) => sb.from(umsaTable(t)).select('*')));
+  const failed = results.find((result) => result.error);
+  if (failed?.error) throw new Error(failed.error.message);
+  const pick = <T,>(i: number): T[] => (results[i].data as T[]) ?? [];
+  return {
+    committees: pick<Committee>(0),
+    members: pick<Member>(1),
+    activities: pick<Activity>(2),
+    activity_people: pick<ActivityPerson>(3),
+    templates: pick<CertificateTemplate>(4),
+    certificates: pick<Certificate>(5),
+    records: pick<MemberRecord>(6),
+    cards: pick<MembershipCard>(7),
+    profiles: pick<Profile>(8),
+  };
+}
+
+// ─── Committees ──────────────────────────────────────────────────────────────
+
+export async function listCommittees(): Promise<Committee[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().committees;
+  const { data, error } = await sb.from(umsaTable('committees')).select('*').order('created_at');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Committee[];
+}
+
+export async function createCommittee(input: Omit<Committee, 'id' | 'created_at'>): Promise<Committee> {
+  const sb = getSupabase();
+  const row = { ...input, id: uid(), created_at: new Date().toISOString() };
+  if (!sb) {
+    updateLocalState((s) => s.committees.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('committees')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as Committee;
+}
+
+export async function updateCommittee(id: string, patch: Partial<Committee>): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const c = s.committees.find((x) => x.id === id);
+      if (c) Object.assign(c, patch);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('committees')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteCommittee(id: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      s.committees = s.committees.filter((x) => x.id !== id);
+      s.members.forEach((m) => { if (m.committee_id === id) m.committee_id = null; });
+      s.activities.forEach((a) => { if (a.committee_id === id) a.committee_id = null; });
+      s.profiles.forEach((p) => { if (p.committee_id === id) p.committee_id = null; });
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('committees')).delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Members ─────────────────────────────────────────────────────────────────
+
+export async function listMembers(): Promise<Member[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().members;
+  const { data, error } = await sb.from(umsaTable('members')).select('*').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Member[];
+}
+
+export async function getMember(id: string): Promise<Member | null> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().members.find((m) => m.id === id) ?? null;
+  const { data } = await sb.from(umsaTable('members')).select('*').eq('id', id).single();
+  return (data as Member) ?? null;
+}
+
+export async function createMember(input: NewMember, id = uid()): Promise<Member> {
+  const sb = getSupabase();
+  const now = new Date().toISOString();
+  const row: Member = { ...input, id, created_at: now, updated_at: now };
+  if (!sb) {
+    const state = loadLocalState();
+    if ((row.student_number && state.members.some((m) => m.student_number === row.student_number)) ||
+        (row.membership_number && state.members.some((m) => m.membership_number === row.membership_number))) {
+      throw new Error('شماره دانشجویی یا شماره عضویت تکراری است.');
+    }
+    updateLocalState((s) => s.members.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('members')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as Member;
+}
+
+export async function updateMember(id: string, patch: Partial<Member>): Promise<void> {
+  const sb = getSupabase();
+  const full = { ...patch, updated_at: new Date().toISOString() };
+  if (!sb) {
+    updateLocalState((s) => {
+      const m = s.members.find((x) => x.id === id);
+      if (m) Object.assign(m, full);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('members')).update(full).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteMember(id: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      s.members = s.members.filter((x) => x.id !== id);
+      s.records = s.records.filter((x) => x.member_id !== id);
+      s.cards = s.cards.filter((x) => x.member_id !== id);
+      s.activity_people.forEach((p) => { if (p.member_id === id) p.member_id = null; });
+      s.certificates.forEach((c) => { if (c.member_id === id) c.member_id = null; });
+      s.profiles.forEach((p) => { if (p.member_id === id) p.member_id = null; });
+    });
+    return;
+  }
+  for (const table of ['member_records', 'membership_cards']) {
+    const { error: relatedError } = await sb.from(umsaTable(table)).delete().eq('member_id', id);
+    if (relatedError) throw new Error(`${table}: ${relatedError.message}`);
+  }
+  const { error } = await sb.from(umsaTable('members')).delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function importMembers(rows: NewMember[]): Promise<{ inserted: number; skipped: number }> {
+  const existing = await listMembers();
+  const existingStudentNumbers = new Set(existing.map((m) => m.student_number).filter(Boolean));
+  const existingMembershipNumbers = new Set(existing.map((m) => m.membership_number).filter(Boolean));
+  let inserted = 0;
+  let skipped = 0;
+  for (const row of rows) {
+    if ((row.student_number && existingStudentNumbers.has(row.student_number)) ||
+        (row.membership_number && existingMembershipNumbers.has(row.membership_number))) {
+      skipped++;
+      continue;
+    }
+    try {
+      await createMember(row);
+      if (row.student_number) existingStudentNumbers.add(row.student_number);
+      if (row.membership_number) existingMembershipNumbers.add(row.membership_number);
+      inserted++;
+    } catch (error) {
+      if (getSupabase()) throw error;
+      skipped++;
+    }
+  }
+  return { inserted, skipped };
+}
+
+// ─── Activities ──────────────────────────────────────────────────────────────
+
+export async function listActivities(): Promise<Activity[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().activities;
+  const { data, error } = await sb.from(umsaTable('activities')).select('*').order('date', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Activity[];
+}
+
+export async function getActivity(id: string): Promise<Activity | null> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().activities.find((a) => a.id === id) ?? null;
+  const { data } = await sb.from(umsaTable('activities')).select('*').eq('id', id).single();
+  return (data as Activity) ?? null;
+}
+
+export async function createActivity(input: NewActivity): Promise<Activity> {
+  const sb = getSupabase();
+  const row: Activity = { ...input, id: uid(), created_at: new Date().toISOString() };
+  if (!sb) {
+    updateLocalState((s) => s.activities.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('activities')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as Activity;
+}
+
+export async function updateActivity(id: string, patch: Partial<Activity>): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const a = s.activities.find((x) => x.id === id);
+      if (a) Object.assign(a, patch);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('activities')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteActivity(id: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      s.activities = s.activities.filter((x) => x.id !== id);
+      s.activity_people = s.activity_people.filter((x) => x.activity_id !== id);
+      s.certificates = s.certificates.filter((x) => x.activity_id !== id);
+      s.records = s.records.filter((x) => x.activity_id !== id);
+    });
+    return;
+  }
+  for (const table of ['activity_people', 'certificates']) {
+    const { error: relatedError } = await sb.from(umsaTable(table)).delete().eq('activity_id', id);
+    if (relatedError) throw new Error(`${table}: ${relatedError.message}`);
+  }
+  const { error } = await sb.from(umsaTable('activities')).delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Activity people ─────────────────────────────────────────────────────────
+
+export async function listActivityPeople(activityId: string): Promise<ActivityPerson[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().activity_people.filter((p) => p.activity_id === activityId);
+  const { data, error } = await sb.from(umsaTable('activity_people')).select('*').eq('activity_id', activityId);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ActivityPerson[];
+}
+
+export async function addActivityPerson(input: NewActivityPerson): Promise<ActivityPerson> {
+  const sb = getSupabase();
+  const row: ActivityPerson = { ...input, id: uid(), created_at: new Date().toISOString() };
+  if (!sb) {
+    updateLocalState((s) => s.activity_people.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('activity_people')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as ActivityPerson;
+}
+
+export async function updateActivityPerson(id: string, patch: Partial<ActivityPerson>): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const p = s.activity_people.find((x) => x.id === id);
+      if (p) Object.assign(p, patch);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('activity_people')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function removeActivityPerson(id: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      s.activity_people = s.activity_people.filter((x) => x.id !== id);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('activity_people')).delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Certificate templates ───────────────────────────────────────────────────
+
+export async function listTemplates(): Promise<CertificateTemplate[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().templates;
+  const { data, error } = await sb.from(umsaTable('certificate_templates')).select('*').order('created_at');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as CertificateTemplate[];
+}
+
+export async function getTemplate(id: string): Promise<CertificateTemplate | null> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().templates.find((t) => t.id === id) ?? null;
+  const { data } = await sb.from(umsaTable('certificate_templates')).select('*').eq('id', id).single();
+  return (data as CertificateTemplate) ?? null;
+}
+
+export async function createTemplate(input: NewTemplate): Promise<CertificateTemplate> {
+  const sb = getSupabase();
+  const row: CertificateTemplate = { ...input, id: uid(), created_at: new Date().toISOString() };
+  if (!sb) {
+    updateLocalState((s) => s.templates.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('certificate_templates')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as CertificateTemplate;
+}
+
+export async function updateTemplate(id: string, patch: Partial<CertificateTemplate>): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const t = s.templates.find((x) => x.id === id);
+      if (t) Object.assign(t, patch);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('certificate_templates')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteTemplate(id: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      s.templates = s.templates.filter((x) => x.id !== id);
+      s.certificates.forEach((c) => { if (c.template_id === id) c.template_id = null; });
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('certificate_templates')).delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Certificates ────────────────────────────────────────────────────────────
+
+async function uniqueVerificationCode(table: 'certificates' | 'membership_cards', prefix = 'UMSA'): Promise<string> {
+  const sb = getSupabase();
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const code = genCode(prefix);
+    if (!sb) {
+      const state = loadLocalState();
+      const exists = table === 'certificates'
+        ? state.certificates.some((c) => c.code === code)
+        : state.cards.some((c) => c.code === code);
+      if (!exists) return code;
+      continue;
+    }
+    const { data, error } = await sb.from(umsaTable(table)).select('id').eq('code', code).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return code;
+  }
+  throw new Error('ساخت کد یکتا با خطا مواجه شد؛ لطفاً دوباره تلاش کنید.');
+}
+
+export async function listCertificates(): Promise<Certificate[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().certificates;
+  const { data, error } = await sb.from(umsaTable('certificates')).select('*').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Certificate[];
+}
+
+export async function getCertificateByCode(code: string): Promise<Certificate | null> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().certificates.find((c) => c.code === code) ?? null;
+  const { data } = await sb.from(umsaTable('certificates')).select('*').eq('code', code).single();
+  return (data as Certificate) ?? null;
+}
+
+/** Public, limited-field verification used by scanned QR codes. */
+export async function verifyCertificatePublic(code: string): Promise<PublicCertificate | null> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.rpc('umsa_verify_certificate', { p_code: code });
+    if (error) throw new Error(error.message);
+    return (data?.[0] as PublicCertificate | undefined) ?? null;
+  }
+  const state = loadLocalState();
+  const cert = state.certificates.find((c) => c.code === code);
+  if (!cert) return null;
+  const activity = state.activities.find((a) => a.id === cert.activity_id);
+  const committee = state.committees.find((c) => c.id === activity?.committee_id);
+  return {
+    code: cert.code,
+    person_name: cert.person_name,
+    recipient_type: cert.recipient_type,
+    role: cert.role,
+    issue_date: cert.issue_date,
+    status: cert.status,
+    activity_title: activity?.title ?? null,
+    committee_name: committee?.name ?? null,
+  };
+}
+
+export async function issueCertificate(input: Omit<NewCertificate, 'code' | 'status'>): Promise<Certificate> {
+  const sb = getSupabase();
+  const row: Certificate = {
+    ...input,
+    id: uid(),
+    code: await uniqueVerificationCode('certificates'),
+    status: 'issued',
+    created_at: new Date().toISOString(),
+  };
+  if (!sb) {
+    updateLocalState((s) => s.certificates.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('certificates')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as Certificate;
+}
+
+export async function updateCertificate(id: string, patch: Partial<Certificate>): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const c = s.certificates.find((x) => x.id === id);
+      if (c) Object.assign(c, patch);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('certificates')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteCertificate(id: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      s.certificates = s.certificates.filter((x) => x.id !== id);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('certificates')).delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Member records ──────────────────────────────────────────────────────────
+
+export async function listRecords(memberId?: string): Promise<MemberRecord[]> {
+  const sb = getSupabase();
+  if (!sb) {
+    const all = loadLocalState().records;
+    return memberId ? all.filter((r) => r.member_id === memberId) : all;
+  }
+  let q = sb.from(umsaTable('member_records')).select('*').order('date', { ascending: false });
+  if (memberId) q = q.eq('member_id', memberId);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as MemberRecord[];
+}
+
+export async function addRecord(input: NewRecord): Promise<MemberRecord> {
+  const sb = getSupabase();
+  const row: MemberRecord = { ...input, id: uid(), created_at: new Date().toISOString() };
+  if (!sb) {
+    updateLocalState((s) => s.records.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('member_records')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as MemberRecord;
+}
+
+export async function deleteRecord(id: string): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      s.records = s.records.filter((x) => x.id !== id);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('member_records')).delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Membership cards ────────────────────────────────────────────────────────
+
+export async function listCards(): Promise<MembershipCard[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().cards;
+  const { data, error } = await sb.from(umsaTable('membership_cards')).select('*').order('issued_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as MembershipCard[];
+}
+
+export async function getCardByCode(code: string): Promise<MembershipCard | null> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().cards.find((c) => c.code === code) ?? null;
+  const { data } = await sb.from(umsaTable('membership_cards')).select('*').eq('code', code).single();
+  return (data as MembershipCard) ?? null;
+}
+
+export async function getMemberCard(memberId: string): Promise<MembershipCard | null> {
+  const sb = getSupabase();
+  if (!sb) {
+    const cards = loadLocalState().cards.filter((c) => c.member_id === memberId);
+    return cards[cards.length - 1] ?? null;
+  }
+  const { data } = await sb
+    .from(umsaTable('membership_cards'))
+    .select('*')
+    .eq('member_id', memberId)
+    .order('issued_at', { ascending: false })
+    .limit(1)
+    .single();
+  return (data as MembershipCard) ?? null;
+}
+
+/** Public, limited-field membership verification used by card QR codes. */
+export async function verifyMembershipPublic(code: string): Promise<PublicMembership | null> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.rpc('umsa_verify_membership', { p_code: code });
+    if (error) throw new Error(error.message);
+    return (data?.[0] as PublicMembership | undefined) ?? null;
+  }
+  const state = loadLocalState();
+  const card = state.cards.find((c) => c.code === code);
+  if (!card) return null;
+  const member = state.members.find((m) => m.id === card.member_id);
+  if (!member) return null;
+  const committee = state.committees.find((c) => c.id === member.committee_id);
+  return {
+    code: card.code,
+    status: card.status,
+    expiry_date: card.expiry_date,
+    first_name: member.first_name,
+    last_name: member.last_name,
+    membership_number: member.membership_number,
+    entry_year: member.entry_year,
+    committee_name: committee ? `${committee.name} — ${committee.name_fa}` : null,
+    position: member.position,
+    member_active: member.is_active,
+  };
+}
+
+export async function issueCard(memberId: string, expiryDate: string): Promise<MembershipCard> {
+  const existing = await getMemberCard(memberId);
+  if (existing?.status === 'active') {
+    await updateCard(existing.id, { expiry_date: expiryDate });
+    return { ...existing, expiry_date: expiryDate };
+  }
+  const sb = getSupabase();
+  const row: MembershipCard = {
+    id: uid(),
+    member_id: memberId,
+    code: await uniqueVerificationCode('membership_cards', 'CARD'),
+    expiry_date: expiryDate,
+    issued_at: new Date().toISOString(),
+    status: 'active',
+  };
+  if (!sb) {
+    updateLocalState((s) => s.cards.push(row));
+    return row;
+  }
+  const { data, error } = await sb.from(umsaTable('membership_cards')).insert(row).select().single();
+  if (error) throw new Error(error.message);
+  return data as MembershipCard;
+}
+
+export async function updateCard(id: string, patch: Partial<MembershipCard>): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const c = s.cards.find((x) => x.id === id);
+      if (c) Object.assign(c, patch);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('membership_cards')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+// ─── Profiles / users ────────────────────────────────────────────────────────
+
+export async function listProfiles(): Promise<Profile[]> {
+  const sb = getSupabase();
+  if (!sb) return loadLocalState().profiles;
+  const { data, error } = await sb.from(umsaTable('profiles')).select('*').order('created_at');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Profile[];
+}
+
+export async function updateProfile(id: string, patch: Partial<Profile>): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const p = s.profiles.find((x) => x.id === id);
+      if (p) Object.assign(p, patch);
+    });
+    return;
+  }
+  const { error } = await sb.from(umsaTable('profiles')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function createLocalUser(email: string, password: string, fullName: string, role: Role, committeeId: string | null, memberId: string | null): Promise<Profile> {
+  const sb = getSupabase();
+  if (sb) {
+    // The Edge Function verifies the caller's JWT and checks the super-admin
+    // role in Postgres. The service-role key never reaches the browser.
+    const { data, error } = await sb.functions.invoke('umsa-create-user', {
+      body: { email, password, full_name: fullName, role, committee_id: committeeId, member_id: memberId },
+    });
+    if (error) {
+      let message = error.message;
+      const response = (error as { context?: Response }).context;
+      if (response) {
+        const body = await response.json().catch(() => null) as { error?: string } | null;
+        if (body?.error) message = body.error;
+      }
+      throw new Error(message || 'ساخت کاربر ناموفق بود.');
+    }
+    const result = data as { ok?: boolean; id?: string } | null;
+    if (!result?.ok || !result.id) throw new Error('پاسخ ساخت کاربر معتبر نبود.');
+    const { data: profile, error: profileError } = await sb
+      .from(umsaTable('profiles'))
+      .select('*')
+      .eq('id', result.id)
+      .single();
+    if (profileError || !profile) throw new Error(profileError?.message || 'پروفایل کاربر ساخته نشد.');
+    return profile as Profile;
+  }
+  const state = loadLocalState();
+  if (state.profiles.some((p) => p.email.toLowerCase() === email.toLowerCase())) {
+    throw new Error('این ایمیل قبلاً ثبت شده است.');
+  }
+  const profile: Profile = {
+    id: uid(), email, full_name: fullName, role,
+    committee_id: committeeId, member_id: memberId, is_active: true,
+    created_at: new Date().toISOString(),
+  };
+  updateLocalState((s) => s.profiles.push(profile));
+  saveLocalPassword(email, password);
+  return profile;
+}
+
+// ─── Backup / seed ───────────────────────────────────────────────────────────
+
+export async function exportAll(): Promise<DbState> {
+  return getAllState();
+}
+
+export async function importAll(state: DbState): Promise<void> {
+  baseDataPromise = null;
+  const sb = getSupabase();
+  if (!sb) {
+    saveLocalState(state);
+    if (state.profiles.length === 0) localStorage.setItem(LOCAL_EMPTY_KEY, '1');
+    else localStorage.removeItem(LOCAL_EMPTY_KEY);
+    return;
+  }
+  // Restore domain data without deleting auth.users or the current admin's
+  // profile. In Supabase this is a safe merge/upsert; local mode remains a
+  // full-file restore. Auth profiles are managed by Supabase Auth, not JSON.
+  const restore = async (table: string, rows: unknown[]) => {
+    if (!rows.length) return;
+    const { error } = await sb.from(umsaTable(table)).upsert(rows, { onConflict: 'id' });
+    if (error) throw new Error(`${table}: ${error.message}`);
+  };
+  await restore('committees', state.committees);
+  await restore('members', state.members);
+  await restore('activities', state.activities);
+  await restore('activity_people', state.activity_people);
+  await restore('certificate_templates', state.templates);
+  await restore('certificates', state.certificates);
+  await restore('member_records', state.records);
+  await restore('membership_cards', state.cards);
+}
+
+export async function seedBaseData(): Promise<void> {
+  await ensureBaseData();
+}
+
+export async function seedDemoData(): Promise<void> {
+  baseDataPromise = null;
+  const sb = getSupabase();
+  if (sb) {
+    // Demo members and auth profiles must never be imported into a real
+    // Supabase project. Only non-personal base configuration is safe there.
+    await ensureBaseData();
+    return;
+  }
+  const state = buildSeedState();
+  saveLocalState(state);
+  localStorage.removeItem(LOCAL_EMPTY_KEY);
+  for (const [email, pw] of Object.entries(DEMO_PASSWORDS)) saveLocalPassword(email, pw);
+}
+
+export async function clearAllData(): Promise<void> {
+  baseDataPromise = null;
+  const sb = getSupabase();
+  if (!sb) {
+    saveLocalState({ committees: [], members: [], activities: [], activity_people: [], templates: [], certificates: [], records: [], cards: [], profiles: [] });
+    clearLocalPasswords();
+    localStorage.removeItem(LOCAL_SESSION_KEY);
+    localStorage.setItem(LOCAL_EMPTY_KEY, '1');
+    return;
+  }
+  // Never delete auth.users or profiles through the browser. In Supabase
+  // mode, clear only association data and leave user accounts intact.
+  for (const table of [
+    'certificates', 'member_records', 'membership_cards', 'activity_people',
+    'activities', 'members', 'certificate_templates', 'committees',
+  ]) {
+    const { error } = await sb
+      .from(umsaTable(table))
+      .delete()
+      .neq('id', '00000000-0000-0000-0000-000000000000');
+    if (error) throw new Error(`${table}: ${error.message}`);
+  }
+}
+
+export function todayIsoLocal(): string {
+  return todayIso();
+}

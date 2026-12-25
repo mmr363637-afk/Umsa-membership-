@@ -1,0 +1,81 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createMember,
+  getSession,
+  issueCertificate,
+  seedDemoData,
+  signIn,
+  signOut,
+  updateCertificate,
+} from '../src/lib/db';
+import { loadLocalState } from '../src/lib/localDb';
+import type { NewMember } from '../src/lib/types';
+
+class MemoryStorage {
+  private values = new Map<string, string>();
+  get length() { return this.values.size; }
+  clear() { this.values.clear(); }
+  getItem(key: string) { return this.values.get(key) ?? null; }
+  key(index: number) { return [...this.values.keys()][index] ?? null; }
+  removeItem(key: string) { this.values.delete(key); }
+  setItem(key: string, value: string) { this.values.set(key, String(value)); }
+}
+
+const storage = new MemoryStorage();
+vi.stubGlobal('localStorage', storage);
+
+beforeEach(() => {
+  storage.clear();
+});
+
+describe('local data layer', () => {
+  it('keeps data after logout and restores the demo session on next login', async () => {
+    const session = await signIn('admin@umsa.ir', 'admin123');
+    expect(session.profile.role).toBe('super_admin');
+    expect(loadLocalState().members.length).toBeGreaterThan(0);
+    await signOut();
+    expect(await getSession()).toBeNull();
+    expect(loadLocalState().members.length).toBeGreaterThan(0);
+    const again = await signIn('admin@umsa.ir', 'admin123');
+    expect(again.profile.email).toBe('admin@umsa.ir');
+  });
+
+  it('rejects duplicate student or membership numbers', async () => {
+    await seedDemoData();
+    const existing = loadLocalState().members[0];
+    const input: NewMember = { ...existing };
+    await expect(createMember(input)).rejects.toThrow('تکراری');
+  });
+
+  it('preserves the verification code while editing and reissuing a certificate', async () => {
+    await seedDemoData();
+    const certificate = loadLocalState().certificates[0];
+    await updateCertificate(certificate.id, { person_name: 'نام اصلاح‌شده', status: 'void' });
+    let updated = loadLocalState().certificates.find((item) => item.id === certificate.id);
+    expect(updated?.person_name).toBe('نام اصلاح‌شده');
+    expect(updated?.status).toBe('void');
+    expect(updated?.code).toBe(certificate.code);
+    await updateCertificate(certificate.id, { status: 'issued' });
+    updated = loadLocalState().certificates.find((item) => item.id === certificate.id);
+    expect(updated?.status).toBe('issued');
+    expect(updated?.code).toBe(certificate.code);
+  });
+
+  it('issues certificates with distinct verification codes', async () => {
+    await seedDemoData();
+    const state = loadLocalState();
+    const input = {
+      activity_id: state.activities[0].id,
+      member_id: null,
+      person_name: 'کاربر آزمایشی',
+      template_id: state.templates[0].id,
+      recipient_type: 'participant' as const,
+      role: 'شرکت‌کننده',
+      issue_date: '2026-06-25',
+      created_by: null,
+    };
+    const first = await issueCertificate(input);
+    const second = await issueCertificate(input);
+    expect(first.code).not.toBe(second.code);
+  });
+});

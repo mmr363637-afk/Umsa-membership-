@@ -1,0 +1,219 @@
+// ─── UMSA core types ─────────────────────────────────────────────────────────
+
+export type Role = 'super_admin' | 'secretary' | 'committee_head' | 'pr' | 'member';
+
+export const ROLE_LABELS: Record<Role, string> = {
+  super_admin: 'مدیر کل',
+  secretary: 'دبیر انجمن',
+  committee_head: 'مسئول کمیته',
+  pr: 'روابط عمومی',
+  member: 'عضو عادی',
+};
+
+export type RecipientType = 'participant' | 'executive' | 'instructor';
+
+export const RECIPIENT_TYPE_LABELS: Record<RecipientType, string> = {
+  participant: 'شرکت‌کننده',
+  executive: 'عوامل اجرایی',
+  instructor: 'مدرس',
+};
+
+export type ActivityStatus = 'planned' | 'held' | 'cancelled';
+
+export const ACTIVITY_STATUS_LABELS: Record<ActivityStatus, string> = {
+  planned: 'برنامه‌ریزی‌شده',
+  held: 'برگزارشده',
+  cancelled: 'لغوشده',
+};
+
+export interface Committee {
+  id: string;
+  name: string; // e.g. SCOME
+  name_fa: string; // e.g. کمیته آموزش پزشکی
+  description: string;
+  color: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Member {
+  id: string;
+  first_name: string;
+  last_name: string;
+  student_number: string;
+  membership_number: string;
+  entry_year: string;
+  phone: string;
+  email: string;
+  avatar_url: string;
+  committee_id: string | null;
+  position: string;
+  is_active: boolean;
+  bio: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Activity {
+  id: string;
+  title: string;
+  description: string;
+  date: string; // ISO date
+  end_date: string;
+  location: string;
+  committee_id: string | null;
+  responsible_member_id: string | null;
+  status: ActivityStatus;
+  duration_hours: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface ActivityPerson {
+  id: string;
+  activity_id: string;
+  member_id: string | null;
+  person_name: string;
+  person_type: RecipientType;
+  role_note: string;
+  attended: boolean;
+  created_at: string;
+}
+
+export interface TextBlock {
+  id: string;
+  text: string; // supports {{variables}}
+  x: number; // percent of canvas width (0-100)
+  y: number; // percent of canvas height (0-100)
+  width: number; // percent of canvas width
+  font_size: number; // px at base canvas scale
+  font_family: string; // 'vazir' | 'script' | 'sans'
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  align: 'left' | 'center' | 'right';
+  line_height: number;
+}
+
+export interface TemplateLayout {
+  orientation: 'landscape' | 'portrait';
+  blocks: TextBlock[];
+  qr: { x: number; y: number; size: number; show: boolean };
+  code: { x: number; y: number; show: boolean; font_size: number; color: string };
+  show_logos: boolean; // draw built-in UMSA header decoration
+}
+
+export interface CertificateTemplate {
+  id: string;
+  name: string;
+  type: RecipientType | 'custom';
+  background_url: string; // '' = built-in UMSA design
+  layout: TemplateLayout;
+  is_default: boolean;
+  created_at: string;
+}
+
+export interface Certificate {
+  id: string;
+  code: string; // verification code (unique)
+  activity_id: string | null;
+  member_id: string | null;
+  person_name: string;
+  template_id: string | null;
+  recipient_type: RecipientType;
+  role: string;
+  issue_date: string;
+  status: 'issued' | 'void';
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface MemberRecord {
+  id: string;
+  member_id: string;
+  activity_id: string | null;
+  type: RecipientType | 'note';
+  note: string;
+  date: string;
+  created_at: string;
+}
+
+export interface MembershipCard {
+  id: string;
+  member_id: string;
+  code: string;
+  expiry_date: string;
+  issued_at: string;
+  status: 'active' | 'expired' | 'revoked';
+}
+
+export interface Profile {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  committee_id: string | null;
+  member_id: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PublicCertificate {
+  code: string;
+  person_name: string;
+  recipient_type: RecipientType;
+  role: string;
+  issue_date: string;
+  status: 'issued' | 'void';
+  activity_title: string | null;
+  committee_name: string | null;
+}
+
+export interface PublicMembership {
+  code: string;
+  status: MembershipCard['status'];
+  expiry_date: string;
+  first_name: string;
+  last_name: string;
+  membership_number: string;
+  entry_year: string;
+  committee_name: string | null;
+  position: string;
+  member_active: boolean;
+}
+
+export interface DbState {
+  committees: Committee[];
+  members: Member[];
+  activities: Activity[];
+  activity_people: ActivityPerson[];
+  templates: CertificateTemplate[];
+  certificates: Certificate[];
+  records: MemberRecord[];
+  cards: MembershipCard[];
+  profiles: Profile[];
+}
+
+export type NewMember = Omit<Member, 'id' | 'created_at' | 'updated_at'>;
+export type NewActivity = Omit<Activity, 'id' | 'created_at'>;
+export type NewTemplate = Omit<CertificateTemplate, 'id' | 'created_at'>;
+export type NewCertificate = Omit<Certificate, 'id' | 'created_at'>;
+export type NewActivityPerson = Omit<ActivityPerson, 'id' | 'created_at'>;
+export type NewRecord = Omit<MemberRecord, 'id' | 'created_at'>;
+export type NewCard = Omit<MembershipCard, 'id' | 'issued_at'>;
+
+// Variables available inside certificate template text blocks
+export const CERTIFICATE_VARIABLES = [
+  { key: 'first_name', label: 'نام' },
+  { key: 'last_name', label: 'نام خانوادگی' },
+  { key: 'full_name', label: 'نام کامل' },
+  { key: 'activity_title', label: 'عنوان برنامه' },
+  { key: 'date', label: 'تاریخ برگزاری' },
+  { key: 'issue_date', label: 'تاریخ صدور' },
+  { key: 'role', label: 'نقش (شرکت‌کننده / اجرایی / مدرس)' },
+  { key: 'duration', label: 'مدت‌زمان (ساعت)' },
+  { key: 'committee', label: 'کمیته برگزارکننده' },
+  { key: 'location', label: 'محل برگزاری' },
+  { key: 'code', label: 'کد اعتبارسنجی' },
+  { key: 'membership_number', label: 'شماره عضویت' },
+] as const;
