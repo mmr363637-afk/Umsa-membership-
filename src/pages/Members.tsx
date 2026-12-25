@@ -3,24 +3,24 @@ import { Link } from 'react-router-dom';
 import { Download, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import XlsxPopulate from 'xlsx-populate/browser/xlsx-populate-no-encryption.min.js';
 import Papa from 'papaparse';
-import { Avatar, Badge, Button, ConfirmDialog, EmptyState, Field, Input, Modal, Select, Spinner, toast } from '../components/ui';
+import { Avatar, Badge, Button, CommitteeMultiSelect, ConfirmDialog, EmptyState, Field, Input, Modal, Select, Spinner, toast } from '../components/ui';
 import { createMember, deleteMember, importMembers, listCommittees, listMembers, updateMember } from '../lib/db';
 import type { Committee, Member, NewMember } from '../lib/types';
 import { downloadBlob, toEnDigits, toFaDigits, uid } from '../lib/utils';
 import { uploadImage } from '../lib/storage';
 import { useAuthStore } from '../store/authStore';
-import { can, canManageMember } from '../lib/permissions';
+import { can, canManageMember, committeeIdsOf, sharesProfileCommittee } from '../lib/permissions';
 
 const emptyForm: NewMember = {
   first_name: '', last_name: '', student_number: '', membership_number: '',
-  entry_year: '', phone: '', email: '', avatar_url: '', committee_id: null,
+  entry_year: '', phone: '', email: '', avatar_url: '', committee_id: null, committee_ids: [],
   position: '', is_active: true, bio: '',
 };
 
 export default function Members() {
   const { profile } = useAuthStore();
   const canManage = can(profile, 'members.manage')
-    && (profile?.role !== 'committee_head' || Boolean(profile.committee_id));
+    && (profile?.role !== 'committee_head' || committeeIdsOf(profile).length > 0);
   const [members, setMembers] = useState<Member[]>([]);
   const [committees, setCommittees] = useState<Committee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,13 +31,18 @@ export default function Members() {
   const [editing, setEditing] = useState<Member | null>(null);
   const [form, setForm] = useState<NewMember>(emptyForm);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
   const [importing, setImporting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = async () => {
-    setLoading(true);
+  useEffect(() => () => {
+    if (avatarPreview.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
+  }, [avatarPreview]);
+
+  const load = async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     try {
       const [m, c] = await Promise.all([listMembers(), listCommittees()]);
       setMembers(m);
@@ -45,7 +50,7 @@ export default function Members() {
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در بارگذاری', 'error');
     } finally {
-      setLoading(false);
+      if (showSpinner) setLoading(false);
     }
   };
 
@@ -54,21 +59,19 @@ export default function Members() {
   const scopedMembers = useMemo(() => {
     if (profile?.role === 'member') return members.filter((m) => m.id === profile.member_id);
     if (profile?.role === 'committee_head') {
-      return profile.committee_id
-        ? members.filter((m) => m.committee_id === profile.committee_id)
-        : [];
+      return members.filter((member) => member.id === profile.member_id || sharesProfileCommittee(profile, member));
     }
     return members;
   }, [members, profile]);
 
   const visibleCommittees = profile?.role === 'committee_head'
-    ? committees.filter((c) => c.id === profile.committee_id)
+    ? committees.filter((committee) => committeeIdsOf(profile).includes(committee.id))
     : committees;
 
   const filtered = useMemo(() => {
     const q = toEnDigits(search.trim());
     return scopedMembers.filter((m) => {
-      if (committeeFilter && m.committee_id !== committeeFilter) return false;
+      if (committeeFilter && !committeeIdsOf(m).includes(committeeFilter)) return false;
       if (statusFilter === 'active' && !m.is_active) return false;
       if (statusFilter === 'inactive' && m.is_active) return false;
       if (q) {
@@ -82,9 +85,14 @@ export default function Members() {
   const openCreate = () => {
     setEditing(null);
     setAvatarFile(null);
+    setAvatarPreview('');
+    const initialCommittees = profile?.role === 'committee_head'
+      ? committeeIdsOf(profile).slice(0, 1)
+      : [];
     setForm({
       ...emptyForm,
-      committee_id: profile?.role === 'committee_head' ? profile.committee_id : null,
+      committee_id: initialCommittees[0] ?? null,
+      committee_ids: initialCommittees,
     });
     setFormOpen(true);
   };
@@ -93,10 +101,13 @@ export default function Members() {
     if (!canManageMember(profile, m)) return;
     setEditing(m);
     setAvatarFile(null);
+    setAvatarPreview('');
+    const memberCommittees = committeeIdsOf(m);
     setForm({
       first_name: m.first_name, last_name: m.last_name, student_number: m.student_number,
       membership_number: m.membership_number, entry_year: m.entry_year, phone: m.phone,
-      email: m.email, avatar_url: m.avatar_url, committee_id: m.committee_id,
+      email: m.email, avatar_url: m.avatar_url,
+      committee_id: memberCommittees[0] ?? null, committee_ids: memberCommittees,
       position: m.position, is_active: m.is_active, bio: m.bio,
     });
     setFormOpen(true);
@@ -108,32 +119,50 @@ export default function Members() {
       toast('شما به این عضو دسترسی ندارید', 'error');
       return;
     }
-    if (profile?.role === 'committee_head' && form.committee_id !== profile.committee_id) {
-      toast('عضو باید در کمیته خود شما ثبت شود', 'error');
+    const selectedCommitteeIds = committeeIdsOf(form);
+    const profileCommitteeIds = committeeIdsOf(profile);
+    const originalCommitteeIds = editing ? committeeIdsOf(editing) : [];
+    const assignmentChanged = selectedCommitteeIds.length !== originalCommitteeIds.length
+      || selectedCommitteeIds.some((id) => !originalCommitteeIds.includes(id));
+    if (profile?.role === 'committee_head' && editing && assignmentChanged) {
+      toast('تغییر کمیته‌های عضو فقط توسط مدیر انجمن امکان‌پذیر است', 'error');
+      return;
+    }
+    if (profile?.role === 'committee_head' && !editing
+      && (selectedCommitteeIds.length === 0 || selectedCommitteeIds.some((id) => !profileCommitteeIds.includes(id)))) {
+      toast('عضو باید تنها در کمیته‌های تحت مدیریت شما ثبت شود', 'error');
       return;
     }
     setSaving(true);
     try {
-      const payload = {
+      const payload: NewMember = {
         ...form,
-        committee_id: profile?.role === 'committee_head' ? profile.committee_id : form.committee_id,
+        committee_id: selectedCommitteeIds[0] ?? null,
+        committee_ids: selectedCommitteeIds,
       };
       const memberId = editing?.id ?? uid();
       if (avatarFile) {
         payload.avatar_url = await uploadImage(avatarFile, 'avatars', {
           memberId,
-          committeeId: payload.committee_id,
+          committeeId: profile?.role === 'committee_head'
+            ? selectedCommitteeIds.find((id) => profileCommitteeIds.includes(id)) ?? null
+            : payload.committee_id,
         });
       }
       if (editing) {
         await updateMember(editing.id, payload);
+        const savedMember = { ...editing, ...payload };
+        setMembers((current) => current.map((member) => member.id === editing.id ? savedMember : member));
         toast('عضو به‌روزرسانی شد');
       } else {
-        await createMember(payload, memberId);
+        const savedMember = await createMember(payload, memberId);
+        setMembers((current) => [savedMember, ...current]);
         toast('عضو جدید ثبت شد');
       }
       setFormOpen(false);
-      load();
+      setAvatarFile(null);
+      setAvatarPreview('');
+      await load(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در ذخیره', 'error');
     } finally {
@@ -194,8 +223,18 @@ export default function Members() {
       };
       const parsed: NewMember[] = rows
         .map((row) => {
-          const committeeName = find(row, ['کمیته', 'committee', 'Committee']);
-          const committee = committees.find((c) => c.name === committeeName || c.name_fa === committeeName);
+          const committeeNames = find(row, ['کمیته', 'committee', 'Committee'])
+            .split(/[,،;]/).map((name) => name.trim()).filter(Boolean);
+          const matchedCommittees = committees.filter((committee) => committeeNames.some(
+            (name) => committee.name === name || committee.name_fa === name,
+          ));
+          const allowedIds = profile?.role === 'committee_head' ? committeeIdsOf(profile) : null;
+          const committeeIds = (allowedIds
+            ? matchedCommittees.filter((committee) => allowedIds.includes(committee.id))
+            : matchedCommittees).map((committee) => committee.id);
+          const initialIds = committeeIds.length > 0
+            ? committeeIds
+            : allowedIds?.slice(0, 1) ?? [];
           return {
             first_name: find(row, ['نام', 'first_name', 'FirstName']),
             last_name: find(row, ['نام خانوادگی', 'last_name', 'LastName']),
@@ -205,7 +244,8 @@ export default function Members() {
             phone: find(row, ['شماره تماس', 'phone', 'Phone', 'موبایل']),
             email: find(row, ['ایمیل', 'email', 'Email']),
             avatar_url: '',
-            committee_id: profile?.role === 'committee_head' ? profile.committee_id : committee?.id ?? null,
+            committee_id: initialIds[0] ?? null,
+            committee_ids: initialIds,
             position: find(row, ['سمت', 'position', 'Position']),
             is_active: true,
             bio: '',
@@ -274,7 +314,7 @@ export default function Members() {
         </div>
         <Select value={committeeFilter} onChange={(e) => setCommitteeFilter(e.target.value)} className="w-44">
           <option value="">همه کمیته‌ها</option>
-          {committees.map((c) => (
+          {visibleCommittees.map((c) => (
             <option key={c.id} value={c.id}>{c.name} — {c.name_fa}</option>
           ))}
         </Select>
@@ -309,7 +349,9 @@ export default function Members() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {filtered.map((m) => {
-                const committee = committees.find((c) => c.id === m.committee_id);
+                const memberCommittees = committeeIdsOf(m)
+                  .map((id) => committees.find((committee) => committee.id === id))
+                  .filter((committee): committee is Committee => Boolean(committee));
                 return (
                   <tr key={m.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3">
@@ -325,7 +367,11 @@ export default function Members() {
                     <td className="px-4 py-3 font-mono text-xs text-slate-600" dir="ltr">{m.membership_number || '—'}</td>
                     <td className="px-4 py-3 text-slate-600">{m.entry_year || '—'}</td>
                     <td className="px-4 py-3">
-                      {committee ? <Badge color={committee.color}>{committee.name}</Badge> : <span className="text-slate-400">—</span>}
+                      <div className="flex flex-wrap gap-1">
+                        {memberCommittees.length > 0
+                          ? memberCommittees.map((committee) => <Badge key={committee.id} color={committee.color}>{committee.name}</Badge>)
+                          : <span className="text-slate-400">—</span>}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-slate-600">{m.position || '—'}</td>
                     <td className="px-4 py-3">
@@ -333,14 +379,16 @@ export default function Members() {
                     </td>
                     {canManage && (
                       <td className="px-4 py-3">
-                        <div className="flex gap-1">
-                          <button onClick={() => openEdit(m)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-umsa-teal" title="ویرایش">
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button onClick={() => setDeleteTarget(m)} className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600" title="حذف">
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
+                        {canManageMember(profile, m) ? (
+                          <div className="flex gap-1">
+                            <button onClick={() => openEdit(m)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-umsa-teal" title="ویرایش">
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button onClick={() => setDeleteTarget(m)} className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600" title="حذف">
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        ) : <span className="text-slate-400">—</span>}
                       </td>
                     )}
                   </tr>
@@ -375,40 +423,41 @@ export default function Members() {
           <Field label="ایمیل">
             <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} dir="ltr" className="text-left" />
           </Field>
-          <Field label="کمیته">
-            <Select value={form.committee_id ?? ''} onChange={(e) => setForm({ ...form, committee_id: e.target.value || null })} disabled={profile?.role === 'committee_head'}>
-              <option value="">بدون کمیته</option>
-              {visibleCommittees.map((c) => (
-                <option key={c.id} value={c.id}>{c.name} — {c.name_fa}</option>
-              ))}
-            </Select>
+          <Field label="کمیته‌ها / گروه‌های کاری" hint="می‌توانید عضو را در چند کمیته یا گروه کاری عضو کنید.">
+            <CommitteeMultiSelect
+              committees={visibleCommittees}
+              value={committeeIdsOf(form)}
+              disabled={profile?.role === 'committee_head' && Boolean(editing)}
+              onChange={(ids) => setForm({ ...form, committee_ids: ids, committee_id: ids[0] ?? null })}
+            />
           </Field>
           <Field label="سمت / مسئولیت">
             <Input value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} placeholder="مثال: مسئول کمیته، عضو" />
           </Field>
           <Field label="تصویر پروفایل" hint="JPG یا PNG، حداکثر ۵ مگابایت">
             <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <Avatar name={`${form.first_name} ${form.last_name}`} src={avatarPreview || form.avatar_url} size="lg" />
+                <span className="text-xs text-slate-500">پیش‌نمایش تصویر انتخاب‌شده</span>
+              </div>
               <input
                 type="file"
                 accept="image/jpeg,image/png"
                 className="block w-full text-xs text-slate-500 file:ml-3 file:rounded-lg file:border-0 file:bg-umsa-tealLight file:px-3 file:py-2 file:text-sm file:font-medium file:text-umsa-tealDark"
-                onChange={async (e) => {
+                onChange={(e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = '';
                   if (!file) return;
-                  if (file.size > 5 * 1024 * 1024) {
+                  if (file.size > 5 * 1024 * 1024 || !['image/jpeg', 'image/png'].includes(file.type)) {
                     setAvatarFile(null);
-                    toast('حجم تصویر باید کمتر از ۵ مگابایت باشد', 'error');
-                    e.target.value = '';
-                    return;
-                  }
-                  if (!['image/jpeg', 'image/png'].includes(file.type)) {
-                    setAvatarFile(null);
-                    toast('فقط تصویر JPG یا PNG مجاز است', 'error');
-                    e.target.value = '';
+                    setAvatarPreview('');
+                    toast(file.size > 5 * 1024 * 1024
+                      ? 'حجم تصویر باید کمتر از ۵ مگابایت باشد'
+                      : 'فقط تصویر JPG یا PNG مجاز است', 'error');
                     return;
                   }
                   setAvatarFile(file);
-                  e.target.value = '';
+                  setAvatarPreview(URL.createObjectURL(file));
                 }}
               />
               <Input value={form.avatar_url.startsWith('data:') ? '' : form.avatar_url} onChange={(e) => setForm({ ...form, avatar_url: e.target.value })} dir="ltr" className="text-left" placeholder="یا نشانی تصویر را وارد کنید" />

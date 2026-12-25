@@ -16,11 +16,14 @@ import {
   listMessages,
   reviewCardRequest,
   updateActivity,
+  updateActivityPhotos,
   updateCard,
   updateCertificate,
   updateOwnMember,
+  updateMember,
+  updateProfile,
 } from '../src/lib/db';
-import { loadLocalState } from '../src/lib/localDb';
+import { loadLocalState, updateLocalState } from '../src/lib/localDb';
 import { buildSeedState } from '../src/lib/seed';
 import { toEnDigits, toFaDigits } from '../src/lib/utils';
 import type { NewMember, SelfMemberPatch } from '../src/lib/types';
@@ -205,6 +208,86 @@ describe('local data layer', () => {
     await expect(updateOwnMember(other.id, { bio: 'تلاش برای ویرایش دیگری' })).rejects.toThrow('فقط');
   });
 
+  it('keeps linked-member self-edit available after an admin role change', async () => {
+    await seedDemoData();
+    const demo = loadLocalState();
+    const login = demo.profiles.find((profile) => profile.email === 'member@umsa.ir')!;
+    const member = demo.members.find((item) => item.id === login.member_id)!;
+    await signIn('admin@umsa.ir', 'admin123');
+    await updateProfile(login.id, { role: 'committee_head' });
+    await signOut();
+    await signIn('member@umsa.ir', 'member123');
+    await updateOwnMember(member.id, { phone: '09121111111' });
+    expect(loadLocalState().members.find((item) => item.id === member.id)?.phone).toBe('09121111111');
+    expect(loadLocalState().profiles.find((item) => item.id === login.id)?.role).toBe('committee_head');
+  });
+
+  it('persists multiple committee memberships without losing them on later edits', async () => {
+    await seedDemoData();
+    const state = loadLocalState();
+    const member = state.members[0];
+    const [first, second] = state.committees;
+    await updateMember(member.id, { committee_id: first.id, committee_ids: [first.id, second.id] });
+    await updateMember(member.id, { position: 'مسئول فرضی' });
+    const updated = loadLocalState().members.find((item) => item.id === member.id)!;
+    expect(updated.committee_id).toBe(first.id);
+    expect(updated.committee_ids).toEqual([first.id, second.id]);
+    expect(updated.position).toBe('مسئول فرضی');
+  });
+
+  it('does not erase committee assignments from partial or legacy patches', async () => {
+    await seedDemoData();
+    const state = loadLocalState();
+    const member = state.members[0];
+    const [first, second] = state.committees;
+    await updateMember(member.id, { committee_id: first.id, committee_ids: [first.id, second.id] });
+    await updateMember(member.id, { committee_id: second.id });
+    let updated = loadLocalState().members.find((item) => item.id === member.id)!;
+    expect(updated.committee_id).toBe(second.id);
+    expect(updated.committee_ids).toEqual([second.id, first.id]);
+    await updateMember(member.id, { committee_ids: undefined });
+    expect(loadLocalState().members.find((item) => item.id === member.id)?.committee_ids)
+      .toEqual([second.id, first.id]);
+
+    // Simulate a row written before committee_ids existed. An empty array
+    // alone must not discard the legacy primary assignment.
+    updateLocalState((current) => {
+      const target = current.members.find((item) => item.id === member.id)!;
+      target.committee_id = first.id;
+      target.committee_ids = [];
+    });
+    await updateMember(member.id, { committee_ids: [] });
+    updated = loadLocalState().members.find((item) => item.id === member.id)!;
+    expect(updated.committee_id).toBe(first.id);
+    expect(updated.committee_ids).toEqual([first.id]);
+
+    // The complete form payload is still an explicit way to clear all sets.
+    await updateMember(member.id, { committee_id: null, committee_ids: [] });
+    updated = loadLocalState().members.find((item) => item.id === member.id)!;
+    expect(updated.committee_id).toBeNull();
+    expect(updated.committee_ids).toEqual([]);
+  });
+
+  it('retains legacy profile committee assignments during partial updates', async () => {
+    await seedDemoData();
+    const state = loadLocalState();
+    const profile = state.profiles.find((item) => item.role === 'committee_head') ?? state.profiles[0];
+    const committee = state.committees[0];
+    updateLocalState((current) => {
+      const target = current.profiles.find((item) => item.id === profile.id)!;
+      target.committee_id = committee.id;
+      target.committee_ids = [];
+    });
+    await updateProfile(profile.id, { full_name: 'نام فرضی مدیر' });
+    let updated = loadLocalState().profiles.find((item) => item.id === profile.id)!;
+    expect(updated.committee_id).toBe(committee.id);
+    expect(updated.committee_ids).toEqual([]);
+    await updateProfile(profile.id, { committee_ids: [] });
+    updated = loadLocalState().profiles.find((item) => item.id === profile.id)!;
+    expect(updated.committee_id).toBe(committee.id);
+    expect(updated.committee_ids).toEqual([committee.id]);
+  });
+
   it('keeps activity photo references with the activity archive', async () => {
     await seedDemoData();
     const activity = loadLocalState().activities[0];
@@ -212,6 +295,18 @@ describe('local data layer', () => {
     await updateActivity(activity.id, { photo_urls: [fictitiousPhoto] });
     expect(loadLocalState().activities.find((item) => item.id === activity.id)?.photo_urls).toEqual([fictitiousPhoto]);
     expect(loadLocalState().activities.find((item) => item.id === activity.id)?.title).toBe(activity.title);
+  });
+
+  it('changes only the activity photo archive through the narrow operation', async () => {
+    await seedDemoData();
+    const activity = loadLocalState().activities[0];
+    const photo = 'umsa-storage:activities/activity-test/photo.png';
+    await updateActivityPhotos(activity.id, [photo]);
+    const updated = loadLocalState().activities.find((item) => item.id === activity.id)!;
+    expect(updated.photo_urls).toEqual([photo]);
+    expect(updated.title).toBe(activity.title);
+    expect(updated.status).toBe(activity.status);
+    expect(updated.committee_id).toBe(activity.committee_id);
   });
 
   it('persists card requests and one-to-one member/admin messages', async () => {

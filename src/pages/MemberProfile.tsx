@@ -7,16 +7,15 @@ import type { Activity, Certificate, Committee, Member, MemberRecord } from '../
 import { RECIPIENT_TYPE_LABELS as RTL } from '../lib/types';
 import { isoDateLocal, toFaDigits, toJalali, todayIso } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
-import { can, canViewMember } from '../lib/permissions';
+import { canManageMember, canViewMember, committeeIdsOf, isOwnMemberProfile } from '../lib/permissions';
 import { uploadImage } from '../lib/storage';
 
 export default function MemberProfile({ memberId }: { memberId?: string }) {
   const params = useParams<{ id: string }>();
   const id = memberId ?? params.id;
   const { profile, setProfile } = useAuthStore();
-  const canManage = can(profile, 'members.manage');
   const [member, setMember] = useState<Member | null>(null);
-  const [committee, setCommittee] = useState<Committee | null>(null);
+  const [memberCommittees, setMemberCommittees] = useState<Committee[]>([]);
   const [records, setRecords] = useState<MemberRecord[]>([]);
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -28,6 +27,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
   const [editOpen, setEditOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState('');
   const [editForm, setEditForm] = useState({
     first_name: '', last_name: '', student_number: '', entry_year: '',
     phone: '', email: '', bio: '',
@@ -35,10 +35,17 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
   const [requestOpen, setRequestOpen] = useState(false);
   const [requestNote, setRequestNote] = useState('');
   const [requestSaving, setRequestSaving] = useState(false);
+  // Viewing a linked own profile does not grant committee-head management
+  // rights. Keep every mutation behind the same row-level scope as RLS.
+  const canManage = member ? canManageMember(profile, member) : false;
 
-  const load = async () => {
+  useEffect(() => () => {
+    if (avatarPreview.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
+  }, [avatarPreview]);
+
+  const load = async (showSpinner = true) => {
     if (!id) return;
-    setLoading(true);
+    if (showSpinner) setLoading(true);
     try {
       const [m, committees, recs, certs, acts] = await Promise.all([
         getMember(id),
@@ -63,19 +70,25 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
         ...recs,
         ...linkedRecords.filter((linked) => !recs.some((r) => r.activity_id === linked.activity_id && r.type === linked.type)),
       ];
-      if (m && !canViewMember(profile, m)) {
+      if (!m || !canViewMember(profile, m)) {
         setMember(null);
+        setMemberCommittees([]);
+        setRecords([]);
+        setCertificates([]);
+        setActivities([]);
         return;
       }
       setMember(m);
-      setCommittee(committees.find((c) => c.id === m?.committee_id) ?? null);
+      setMemberCommittees(committeeIdsOf(m)
+        .map((committeeId) => committees.find((committee) => committee.id === committeeId))
+        .filter((committee): committee is Committee => Boolean(committee)));
       setRecords(mergedRecords);
       setCertificates(certs.filter((c) => c.member_id === id));
       setActivities(acts);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در بارگذاری', 'error');
     } finally {
-      setLoading(false);
+      if (showSpinner) setLoading(false);
     }
   };
 
@@ -90,6 +103,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
 
   const addRecordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManage) return;
     setSaving(true);
     try {
       await addRecord({ member_id: member.id, activity_id: null, type: recordForm.type, note: recordForm.note, date: recordForm.date || todayIso() });
@@ -105,6 +119,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
   };
 
   const issueCardForMember = async () => {
+    if (!canManage) return;
     setCardBusy(true);
     try {
       const expiry = new Date();
@@ -119,6 +134,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
   };
 
   const toggleActive = async () => {
+    if (!canManage) return;
     try {
       await updateMember(member.id, { is_active: !member.is_active });
       toast(member.is_active ? 'عضو غیرفعال شد' : 'عضو فعال شد');
@@ -128,7 +144,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
     }
   };
 
-  const isOwnProfile = profile?.role === 'member' && profile.member_id === member.id;
+  const isOwnProfile = isOwnMemberProfile(profile, member.id);
 
   const openEditor = () => {
     setEditForm({
@@ -141,6 +157,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
       bio: member.bio,
     });
     setAvatarFile(null);
+    setAvatarPreview('');
     setEditOpen(true);
   };
 
@@ -162,15 +179,22 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
         throw new Error('نام، نام خانوادگی و شماره دانشجویی الزامی هستند.');
       }
       const avatarUrl = avatarFile
-        ? await uploadImage(avatarFile, 'avatars', { memberId: member.id, committeeId: member.committee_id })
+        ? await uploadImage(avatarFile, 'avatars', {
+          memberId: member.id,
+          committeeId: committeeIdsOf(member)[0] ?? null,
+        })
         : null;
       const patch = avatarUrl ? { ...patchWithoutAvatar, avatar_url: avatarUrl } : patchWithoutAvatar;
       await updateOwnMember(member.id, patch);
+      // Update the rendered row before refreshing it. This avoids a spinner or
+      // a stale signed URL hiding a successfully uploaded avatar.
+      setMember({ ...member, ...patch, avatar_url: avatarUrl ?? member.avatar_url });
       if (profile) setProfile({ ...profile, full_name: `${patch.first_name} ${patch.last_name}` });
       toast('اطلاعات شخصی شما به‌روزرسانی شد');
       setEditOpen(false);
       setAvatarFile(null);
-      await load();
+      setAvatarPreview('');
+      await load(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در ذخیره اطلاعات', 'error');
     } finally {
@@ -203,12 +227,14 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
       {/* Header */}
       <Card className="p-6">
         <div className="flex flex-wrap items-start gap-5">
-          <Avatar name={`${member.first_name} ${member.last_name}`} src={member.avatar_url} size="lg" />
+          <Avatar name={`${member.first_name} ${member.last_name}`} src={avatarPreview || member.avatar_url} size="lg" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-black text-umsa-navy">{member.first_name} {member.last_name}</h1>
               <Badge color={member.is_active ? '#059669' : '#94a3b8'}>{member.is_active ? 'فعال' : 'غیرفعال'}</Badge>
-              {committee && <Badge color={committee.color}>{committee.name} — {committee.name_fa}</Badge>}
+              {memberCommittees.map((committee) => (
+                <Badge key={committee.id} color={committee.color}>{committee.name} — {committee.name_fa}</Badge>
+              ))}
             </div>
             <p className="mt-1 text-sm text-slate-500">{member.position || 'بدون سمت'}</p>
             {isOwnProfile && (
@@ -285,7 +311,15 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
                   <Badge color="#0e8fa8">{RTL[r.type as keyof typeof RTL] ?? r.type}</Badge>
                   {canManage && !r.id.startsWith('activity-') && (
                     <button
-                      onClick={async () => { await deleteRecord(r.id); load(); }}
+                      onClick={async () => {
+                        if (!canManage) return;
+                        try {
+                          await deleteRecord(r.id);
+                          await load(false);
+                        } catch (err) {
+                          toast(err instanceof Error ? err.message : 'خطا در حذف سابقه', 'error');
+                        }
+                      }}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -322,7 +356,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title="ویرایش اطلاعات شخصی" wide>
         <form onSubmit={saveProfile} className="space-y-4">
           <div className="flex items-center gap-4 rounded-lg bg-slate-50 p-4">
-            <Avatar name={`${editForm.first_name} ${editForm.last_name}`} src={member.avatar_url} size="lg" />
+            <Avatar name={`${editForm.first_name} ${editForm.last_name}`} src={avatarPreview || member.avatar_url} size="lg" />
             <div>
               <div className="text-sm font-bold text-slate-700">عکس پروفایل</div>
               <p className="mt-1 text-xs leading-5 text-slate-500">JPG یا PNG، حداکثر ۵ مگابایت</p>
@@ -330,7 +364,25 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
                 type="file"
                 accept="image/jpeg,image/png"
                 className="mt-2 block w-full text-xs"
-                onChange={(e) => setAvatarFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  e.target.value = '';
+                  if (!file) {
+                    setAvatarFile(null);
+                    setAvatarPreview('');
+                    return;
+                  }
+                  if (file.size > 5 * 1024 * 1024 || !['image/jpeg', 'image/png'].includes(file.type)) {
+                    setAvatarFile(null);
+                    setAvatarPreview('');
+                    toast(file.size > 5 * 1024 * 1024
+                      ? 'حجم تصویر باید کمتر از ۵ مگابایت باشد'
+                      : 'فقط تصویر JPG یا PNG مجاز است', 'error');
+                    return;
+                  }
+                  setAvatarFile(file);
+                  setAvatarPreview(URL.createObjectURL(file));
+                }}
               />
             </div>
           </div>

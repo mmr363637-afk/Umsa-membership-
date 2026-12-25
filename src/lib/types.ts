@@ -47,6 +47,8 @@ export interface Member {
   email: string;
   avatar_url: string;
   committee_id: string | null;
+  /** All committees/working groups for this member. Older rows may only have committee_id. */
+  committee_ids?: string[];
   position: string;
   is_active: boolean;
   bio: string;
@@ -176,6 +178,8 @@ export interface Profile {
   full_name: string;
   role: Role;
   committee_id: string | null;
+  /** Committees in which a committee head can operate; legacy rows may only have committee_id. */
+  committee_ids?: string[];
   member_id: string | null;
   is_active: boolean;
   created_at: string;

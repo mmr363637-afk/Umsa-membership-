@@ -10,7 +10,7 @@ import type { Activity, ActivityPerson, Certificate, CertificateTemplate, Commit
 import { RECIPIENT_TYPE_LABELS } from '../lib/types';
 import { toFaDigits, toJalali, todayIso } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
-import { can, canManageActivity as canManageActivityRecord, canManageActivityPhotos } from '../lib/permissions';
+import { can, canManageActivity as canManageActivityRecord, canManageActivityPhotos, committeeIdsOf, sharesProfileCommittee } from '../lib/permissions';
 import ActivityGallery from '../components/ActivityGallery';
 
 const TYPE_COLORS: Record<RecipientType, string> = {
@@ -23,7 +23,7 @@ export default function ActivityDetail() {
   const { id } = useParams<{ id: string }>();
   const { profile } = useAuthStore();
   const canIssue = can(profile, 'certificates.issue')
-    && (profile?.role !== 'committee_head' || Boolean(profile.committee_id));
+    && (profile?.role !== 'committee_head' || committeeIdsOf(profile).length > 0);
 
   const [activity, setActivity] = useState<Activity | null>(null);
   const [people, setPeople] = useState<ActivityPerson[]>([]);
@@ -54,7 +54,7 @@ export default function ActivityDetail() {
         listTemplates(),
         listCertificates(),
       ]);
-      if (act && profile?.role === 'committee_head' && (!profile.committee_id || act.committee_id !== profile.committee_id)) {
+      if (act && profile?.role === 'committee_head' && !sharesProfileCommittee(profile, act)) {
         setActivity(null);
         return;
       }
@@ -62,7 +62,7 @@ export default function ActivityDetail() {
         ? p.filter((person) => person.member_id === profile.member_id)
         : p;
       const visibleMembers = profile?.role === 'committee_head'
-        ? m.filter((member) => Boolean(profile.committee_id) && member.committee_id === profile.committee_id)
+        ? m.filter((member) => member.id === profile.member_id || sharesProfileCommittee(profile, member))
         : profile?.role === 'member'
           ? m.filter((member) => member.id === profile.member_id)
           : m;
@@ -98,7 +98,7 @@ export default function ActivityDetail() {
   const managesActivity = canManageActivityRecord(profile, activity);
   const managesPhotos = canManageActivityPhotos(profile, activity);
   const issuesActivity = canIssue
-    && (profile?.role !== 'committee_head' || activity.committee_id === profile.committee_id);
+    && (profile?.role !== 'committee_head' || sharesProfileCommittee(profile, activity));
   const committee = committees.find((c) => c.id === activity.committee_id);
   const responsible = members.find((m) => m.id === activity.responsible_member_id);
 

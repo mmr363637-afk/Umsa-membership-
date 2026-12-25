@@ -10,7 +10,7 @@ import {
   type CertificateVariables,
 } from '../lib/certificate';
 import { useAuthStore } from '../store/authStore';
-import { canManageCertificate } from '../lib/permissions';
+import { canManageCertificate, committeeIdsOf } from '../lib/permissions';
 import { getSecretarySignatureDataUrl } from '../lib/branding';
 
 export default function Certificates() {
@@ -50,9 +50,12 @@ export default function Certificates() {
   const scopedCertificates = useMemo(() => {
     if (profile?.role === 'member') return certificates.filter((c) => c.member_id === profile.member_id);
     if (profile?.role === 'committee_head') {
-      return profile.committee_id
-        ? certificates.filter((c) => activityCommittees.get(c.activity_id ?? '') === profile.committee_id)
-        : [];
+      const profileCommitteeIds = committeeIdsOf(profile);
+      return certificates.filter((certificate) => {
+        if (certificate.member_id === profile.member_id) return true;
+        const committeeId = activityCommittees.get(certificate.activity_id ?? '');
+        return Boolean(committeeId && profileCommitteeIds.includes(committeeId));
+      });
     }
     return certificates;
   }, [certificates, activityCommittees, profile]);

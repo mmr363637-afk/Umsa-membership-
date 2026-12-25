@@ -46,60 +46,82 @@ export function can(profile: Profile | null, perm: Permission): boolean {
   return MATRIX[profile.role]?.includes(perm) ?? false;
 }
 
-/** Normal members may only open their own linked member profile. */
-/** Committee heads can mutate only records in their own committee. */
+type CommitteeMembership = {
+  committee_id?: string | null;
+  committee_ids?: string[] | null;
+};
+
+/**
+ * Read both the new multi-committee value and the legacy single value. The
+ * latter is deliberately retained as a fallback for old local/remote rows.
+ */
+export function committeeIdsOf(value: CommitteeMembership | null | undefined): string[] {
+  if (!value) return [];
+  const ids = Array.isArray(value.committee_ids)
+    ? value.committee_ids.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    : [];
+  if (value.committee_id && !ids.includes(value.committee_id)) ids.push(value.committee_id);
+  return [...new Set(ids)];
+}
+
+/** A committee head can act in any committee to which their profile belongs. */
+export function sharesProfileCommittee(
+  profile: Profile | null,
+  target: CommitteeMembership | null | undefined,
+): boolean {
+  const profileIds = committeeIdsOf(profile);
+  return profileIds.length > 0 && committeeIdsOf(target).some((id) => profileIds.includes(id));
+}
+
+/** Self-service is tied to the active profile's member link, not its job title. */
+export function isOwnMemberProfile(profile: Profile | null, memberId: string): boolean {
+  return Boolean(profile?.is_active && profile.member_id === memberId);
+}
+
+/** Committee heads can mutate only activities in one of their committees. */
 export function canManageActivity(
   profile: Profile | null,
-  activity: { committee_id: string | null },
+  activity: CommitteeMembership,
 ): boolean {
   if (!can(profile, 'activities.manage')) return false;
-  if (profile?.role === 'committee_head') {
-    return Boolean(profile.committee_id) && activity.committee_id === profile.committee_id;
-  }
+  if (profile?.role === 'committee_head') return sharesProfileCommittee(profile, activity);
   return true;
 }
 
 export function canManageActivityPhotos(
   profile: Profile | null,
-  activity: { committee_id: string | null },
+  activity: CommitteeMembership,
 ): boolean {
   if (!can(profile, 'activities.photos.manage')) return false;
-  if (profile?.role === 'committee_head') {
-    return Boolean(profile.committee_id) && activity.committee_id === profile.committee_id;
-  }
+  if (profile?.role === 'committee_head') return sharesProfileCommittee(profile, activity);
   return true;
 }
 
 export function canManageMember(
   profile: Profile | null,
-  member: { committee_id: string | null },
+  member: CommitteeMembership,
 ): boolean {
   if (!can(profile, 'members.manage')) return false;
-  if (profile?.role === 'committee_head') {
-    return Boolean(profile.committee_id) && member.committee_id === profile.committee_id;
-  }
+  if (profile?.role === 'committee_head') return sharesProfileCommittee(profile, member);
   return true;
 }
 
 export function canManageCertificate(
   profile: Profile | null,
-  activity: { committee_id: string | null } | null,
+  activity: CommitteeMembership | null,
 ): boolean {
   if (!can(profile, 'certificates.issue')) return false;
-  if (profile?.role === 'committee_head') {
-    return Boolean(profile.committee_id) && activity?.committee_id === profile.committee_id;
-  }
+  if (profile?.role === 'committee_head') return sharesProfileCommittee(profile, activity);
   return true;
 }
 
 export function canViewMember(
   profile: Profile | null,
-  member: { id: string; committee_id: string | null },
+  member: CommitteeMembership & { id: string },
 ): boolean {
   if (!profile) return false;
-  if (profile.role === 'member') return profile.member_id === member.id;
-  if (profile.role === 'committee_head') {
-    return Boolean(profile.committee_id) && member.committee_id === profile.committee_id;
-  }
+  if (isOwnMemberProfile(profile, member.id)) return true;
+  if (profile.role === 'member') return false;
+  if (profile.role === 'committee_head') return sharesProfileCommittee(profile, member);
   return can(profile, 'members.view');
 }

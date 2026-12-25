@@ -140,6 +140,9 @@ export function buildSeedState(): DbState {
     email: '',
     avatar_url: '',
     committee_id: committees[i % committees.length].id,
+    committee_ids: i === 1
+      ? [committees[i % committees.length].id, committees[(i + 1) % committees.length].id]
+      : [committees[i % committees.length].id],
     position,
     is_active: i !== 10, // one inactive member for demo
     bio: '',
