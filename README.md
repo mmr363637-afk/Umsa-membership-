@@ -32,13 +32,21 @@ npm run dev
 
 **حالت محلی فقط برای آزمایش است.** رمزهای محلی در `localStorage` امن نیستند و داده‌ها فقط در همان مرورگر باقی می‌مانند. برای استفاده رسمی حتماً Supabase را فعال کنید و داده‌های آزمایشی را از اطلاعات واقعی جدا نگه دارید.
 
+### عیب‌یابی ورود
+
+- در Supabase، تأیید ایمیل اجباری است؛ اگر بلافاصله بعد از ثبت‌نام خطای ورود دیدید، ابتدا ایمیل تأیید را بررسی کنید.
+- در حالت محلی، حساب و رمز فقط در همان مرورگر و همان origin ذخیره می‌شوند؛ تغییر مرورگر، incognito یا پاک کردن site data باعث «کاربر یافت نشد» می‌شود.
+- پیام `Invalid login credentials` لزوماً به معنی نبودن کاربر نیست؛ ایمیل، رمز و پروژهٔ Supabase متصل به نسخهٔ منتشرشده را بررسی کنید. رمز را در چت یا مخزن قرار ندهید.
+- ورود با ایمیل یا شمارهٔ دانشجوییِ linked member پشتیبانی می‌شود. در Supabase، تابع سرور `umsa-login` شماره را resolve می‌کند و فقط پس از تأیید رمز، توکن session می‌دهد؛ ایمیل یا ردیف عضو در پاسخ خطا برنمی‌گردد. شماره باید به دقیقاً یک پروفایل فعال متصل باشد؛ اگر چند حساب به یک عضو وصل باشند، از ایمیل استفاده کنید.
+- برای endpoint عمومی ورود با شماره، rate limit edge/WAF در production توصیه می‌شود؛ کلید service_role فقط داخل Edge Function است و هرگز به مرورگر نمی‌رود.
+
 برای ثبت اولین کاربر واقعی در حالت محلی، صفحه ثبت‌نام را باز کنید؛ اولین کاربر مدیر کل می‌شود و تنظیمات پایه ساخته می‌شود.
 
 ## راه‌اندازی Supabase
 
 1. در Supabase Dashboard پروژه خود را بسازید یا پروژه موجود را انتخاب کنید.
 2. فایل `supabase/schema.sql` را در SQL Editor اجرا کنید یا به‌عنوان migration به پروژه اعمال نمایید. تمامی جدول‌های این سامانه با پیشوند `umsa_` ساخته می‌شوند تا با سایر برنامه‌های پروژه تداخل نداشته باشند.
-3. فایل `.env.example` را به `.env.local` کپی کنید و مقادیر زیر را از **Project Settings → API** بگیرید:
+3. فایل `.env.example` را به `.env.local` کپی کنید و مقادیر زیر را از **Connect** یا **Settings → API Keys → Publishable and secret API keys** بگیرید. برای مرورگر فقط کلید **publishable** را استفاده کنید؛ کلید secret/service_role هرگز در frontend نیست:
 
    ```env
    VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
@@ -60,6 +68,8 @@ npm run dev
    پس از ورود مدیر کل، کمیته‌ها و سه قالب پایه گواهی به‌صورت خودکار ساخته می‌شوند. این مرحله داده شخصی یا داده آزمایشی ایجاد نمی‌کند. برای جلوگیری از ثبت‌نام‌های ناخواسته بعد از راه‌اندازی، گزینه signup را در Authentication → Settings غیرفعال کنید.
 
    ساخت کاربر از صفحه **کاربران** فقط برای مدیر کل فعال است. تابع `umsa-create-user` (کد در `supabase/functions/umsa-create-user/index.ts`) JWT caller را بررسی می‌کند، نقش `super_admin` فعال را در Postgres کنترل می‌کند و سپس Auth user را با `email_confirm=true` می‌سازد؛ service role فقط در محیط سرور Edge Function است. برای پروژهٔ دیگر، این تابع را با `verify_jwt=true` deploy کنید. کاربر جدید نیازی به تأیید ایمیل ندارد و public signup نیز برای ساخت کاربر توسط مدیر لازم نیست.
+
+  برای ورود با شمارهٔ دانشجویی، کد `supabase/functions/umsa-login/index.ts` را به‌عنوان Edge Function با نام `umsa-login` و `verify_jwt=false` deploy کنید. در محیط سرور Edge Function، `SUPABASE_URL`، `SUPABASE_ANON_KEY` و `SUPABASE_SERVICE_ROLE_KEY` را تنظیم کنید. `SUPABASE_URL` و کلید publishable برای frontend هم لازم‌اند، اما `service_role` هرگز نباید در frontend، GitHub Actions یا چت قرار بگیرد. این endpoint بدون JWT caller کار می‌کند، بنابراین rate limit edge/WAF و بررسی linked-member بودن شماره در سرور ضروری است.
 
 > کلید `service_role` هرگز نباید در فایل `.env` سمت مرورگر، کد React، GitHub یا Vercel Client قرار بگیرد. ساخت کاربر فقط از طریق Edge Function `umsa-create-user` و در محیط سرور آن انجام می‌شود.
 
@@ -105,6 +115,10 @@ npm audit --omit=dev
 3. Build Command: `npm run build` و Output Directory: `dist`.
 4. فایل `vercel.json` برای مسیرهای SPA تنظیم شده است.
 
+## پیش‌نمایش طراحی
+
+فایل `public/design-preview.html` یک concept preview از لوگوهای بخش‌ها، گواهی و کارت عضویت با دادهٔ فرضی است. artworkهای vector در `public/logos/committees/` قرار دارند و قبل از جایگزینی برند رسمی باید تأیید شوند. نمونه‌های Drive و PDFهای شخصی در این پیش‌نمایش استفاده نشده‌اند.
+
 ## ساختار کد
 
 - `src/lib/types.ts`: مدل داده و متغیرهای گواهی
@@ -116,4 +130,5 @@ npm audit --omit=dev
 - `supabase/schema.sql`: دیتابیس، RLS، storage خصوصی و توابع استعلام عمومی
 - `supabase/migrations`: migrationهای افزایشی فقط برای اشیای `umsa_` و bucket اختصاصی
 - `supabase/functions/umsa-create-user/index.ts`: ساخت امن Auth user توسط super admin
+- `supabase/functions/umsa-login/index.ts`: ورود با شمارهٔ دانشجویی با verification رمز در سرور و بدون افشای ایمیل در خطا
 - `.github/workflows/pages.yml`: build و انتشار static روی GitHub Pages

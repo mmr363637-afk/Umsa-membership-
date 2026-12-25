@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  authErrorMessage,
   createMember,
   getSession,
   issueCertificate,
@@ -9,6 +10,7 @@ import {
   updateCertificate,
 } from '../src/lib/db';
 import { loadLocalState } from '../src/lib/localDb';
+import { buildSeedState } from '../src/lib/seed';
 import type { NewMember } from '../src/lib/types';
 
 class MemoryStorage {
@@ -77,5 +79,34 @@ describe('local data layer', () => {
     const first = await issueCertificate(input);
     const second = await issueCertificate(input);
     expect(first.code).not.toBe(second.code);
+  });
+
+  it('explains Supabase login errors in Persian', () => {
+    expect(authErrorMessage(new Error('Invalid login credentials'))).toContain('رمز عبور');
+    expect(authErrorMessage(new Error('Email not confirmed'))).toContain('تأیید نشده');
+  });
+
+  it('accepts a linked student number on a fresh local demo', async () => {
+    const demo = buildSeedState();
+    const profile = demo.profiles.find((p) => p.email === 'member@umsa.ir')!;
+    const member = demo.members.find((m) => m.id === profile.member_id)!;
+    const session = await signIn(member.student_number, 'member123');
+    expect(session.profile.email).toBe('member@umsa.ir');
+  });
+
+  it('normalizes Latin digits in a local student number', async () => {
+    const demo = buildSeedState();
+    const profile = demo.profiles.find((p) => p.email === 'member@umsa.ir')!;
+    const member = demo.members.find((m) => m.id === profile.member_id)!;
+    const latinNumber = member.student_number
+      .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+    const session = await signIn(latinNumber, 'member123');
+    expect(session.profile.email).toBe('member@umsa.ir');
+  });
+
+  it('does not guess between profiles linked to one student number', async () => {
+    await seedDemoData();
+    const state = loadLocalState();
+    await expect(signIn(state.members[0].student_number, 'admin123')).rejects.toThrow('چند حساب');
   });
 });

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">PUB — UMSA</title>
+  <circle cx="256" cy="256" r="248" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="218" fill="none" stroke="#0E8FA8" stroke-width="24" stroke-linecap="round" stroke-dasharray="310 44" transform="rotate(-90 256 256)"/>
+  <circle cx="256" cy="256" r="178" fill="#0E8FA8" opacity=".08"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M126 174c62-26 94-14 130 18 36-32 68-44 130-18v154c-62-26-94-14-130 18-36-32-68-44-130-18z" fill="none" stroke="#16324F" stroke-width="16" stroke-linejoin="round"/>
+      <path d="M256 192v154" fill="none" stroke="#16324F" stroke-width="14"/>
+      <path d="M154 250h40l20-38 26 76 26-38h72" fill="none" stroke="#0E8FA8" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="m342 112 42 42-92 92-42-42z" fill="#0E8FA8" opacity=".9"/>
+      <path d="m250 204 42 42" stroke="#FFFFFF" stroke-width="10"/>
+    </g>
+  <text x="256" y="438" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" letter-spacing="4" fill="#16324F">PUB</text>
+</svg>

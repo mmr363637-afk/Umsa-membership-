@@ -6,6 +6,7 @@ import type { Committee } from '../lib/types';
 import { toFaDigits } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
 import { can } from '../lib/permissions';
+import { committeeLogoUrl } from '../lib/assets';
 
 const emptyForm = { name: '', name_fa: '', description: '', color: '#0e8fa8', is_active: true };
 
@@ -95,8 +96,16 @@ export default function Committees() {
           {committees.map((c) => (
             <div key={c.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded-full" style={{ backgroundColor: c.color }} />
+                <div className="flex items-center gap-3">
+                  {committeeLogoUrl(c.name) ? (
+                    <img
+                      src={committeeLogoUrl(c.name)!}
+                      alt=""
+                      className="h-14 w-14 shrink-0 rounded-full object-contain"
+                    />
+                  ) : (
+                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: c.color }} />
+                  )}
                   <h3 className="text-lg font-black text-slate-800">{c.name}</h3>
                 </div>
                 <Badge color={c.is_active ? '#059669' : '#94a3b8'}>{c.is_active ? 'فعال' : 'غیرفعال'}</Badge>

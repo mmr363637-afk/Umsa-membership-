@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">SCORP — UMSA</title>
+  <circle cx="256" cy="256" r="248" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="218" fill="none" stroke="#7C5CBF" stroke-width="24" stroke-linecap="round" stroke-dasharray="310 44" transform="rotate(-90 256 256)"/>
+  <circle cx="256" cy="256" r="178" fill="#7C5CBF" opacity=".08"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M126 184c62-26 94-14 130 18 36-32 68-44 130-18v148c-62-26-94-14-130 18-36-32-68-44-130-18z" fill="none" stroke="#16324F" stroke-width="16" stroke-linejoin="round"/>
+      <path d="M256 202v148" fill="none" stroke="#16324F" stroke-width="14"/>
+      <path d="m256 104 15 31 34 5-25 24 6 34-30-16-30 16 6-34-25-24 34-5z" fill="#7C5CBF"/>
+      <circle cx="174" cy="154" r="10" fill="#7C5CBF"/><circle cx="338" cy="154" r="10" fill="#7C5CBF"/>
+      <path d="M174 154 256 135l82 19" fill="none" stroke="#7C5CBF" stroke-width="10"/>
+    </g>
+  <text x="256" y="438" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" letter-spacing="4" fill="#16324F">SCORP</text>
+</svg>

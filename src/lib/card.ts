@@ -2,7 +2,7 @@
 // Credit-card ratio (85.6 × 54 mm), rendered on canvas → PNG / PDF.
 
 import type { Member } from './types';
-import { assetUrl } from './assets';
+import { assetUrl, committeeLogoUrl } from './assets';
 import { loadImage, toJalaliShort } from './utils';
 import { verifyMemberUrl } from './supabase';
 import { canvasToPngBlob } from './certificate';
@@ -12,9 +12,10 @@ export const CARD_H = 1070;
 export const CARD_PDF_WIDTH = (85.6 / 25.4) * 72;
 export const CARD_PDF_HEIGHT = (54 / 25.4) * 72;
 
-const TEAL = '#0e8fa8';
-const TEAL_DARK = '#0b7285';
-const NAVY = '#1d3557';
+const TEAL = '#0E8FA8';
+const TEAL_DARK = '#0B7285';
+const NAVY = '#16324F';
+const CORAL = '#E76F51';
 
 async function ensureFonts() {
   try {
@@ -45,30 +46,37 @@ export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  // card base with rounded corners
+  // Soft paper base with a crisp, high-contrast header.
   const r = 48;
   ctx.beginPath();
   ctx.roundRect(0, 0, W, H, r);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#F8FAFC';
   ctx.fill();
   ctx.save();
   ctx.clip();
 
-  // header band
   const grad = ctx.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0, TEAL_DARK);
+  grad.addColorStop(0, NAVY);
+  grad.addColorStop(0.62, TEAL_DARK);
   grad.addColorStop(1, TEAL);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H * 0.24);
-  ctx.fillStyle = '#e63946';
+  ctx.fillStyle = CORAL;
   ctx.fillRect(0, H * 0.24, W, 10);
 
-  // geometric accent bottom-left
-  ctx.fillStyle = 'rgba(14,143,168,0.12)';
+  // Quiet geometric accents stay away from the readable fields and QR code.
+  ctx.fillStyle = 'rgba(14,143,168,0.10)';
   ctx.beginPath();
   ctx.moveTo(0, H);
-  ctx.lineTo(W * 0.3, H);
-  ctx.lineTo(W * 0.12, H * 0.72);
+  ctx.lineTo(W * 0.25, H);
+  ctx.lineTo(W * 0.08, H * 0.70);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(231,111,81,0.10)';
+  ctx.beginPath();
+  ctx.moveTo(W, H * 0.30);
+  ctx.lineTo(W, H * 0.52);
+  ctx.lineTo(W * 0.94, H * 0.41);
   ctx.closePath();
   ctx.fill();
 
@@ -82,14 +90,29 @@ export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
   ctx.font = '400 34px Vazirmatn, Tahoma, sans-serif';
   ctx.fillText('انجمن علمی دانشجویان پزشکی ارومیه', W * 0.96, H * 0.155);
 
-  // UMSA logo (white-ish area top-left of header)
+  // Logos sit on light plates so they remain legible on the dark header.
+  const logoY = H * 0.035;
+  const logoH = H * 0.15;
+  ctx.fillStyle = 'rgba(255,255,255,0.94)';
+  ctx.beginPath();
+  ctx.roundRect(W * 0.035, logoY, W * 0.17, logoH, 20);
+  ctx.fill();
   try {
     const umsa = await loadImage(assetUrl('/logos/umsa.png'));
-    const lh = H * 0.17;
+    const lh = logoH * 0.72;
     const lw = (umsa.width / umsa.height) * lh;
-    ctx.drawImage(umsa, W * 0.04, H * 0.035, lw, lh);
+    ctx.drawImage(umsa, W * 0.035 + (W * 0.17 - lw) / 2, logoY + (logoH - lh) / 2, lw, lh);
   } catch {
     /* optional */
+  }
+  const committeeLogo = committeeLogoUrl(data.committeeName);
+  if (committeeLogo) {
+    try {
+      const logo = await loadImage(committeeLogo);
+      ctx.drawImage(logo, W * 0.225, logoY, logoH, logoH);
+    } catch {
+      /* concept artwork is optional */
+    }
   }
 
   // photo
@@ -130,6 +153,12 @@ export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
     const initial = `${data.member.first_name?.[0] ?? ''}${data.member.last_name?.[0] ?? ''}`;
     ctx.fillText(initial, px + pw / 2, py + ph / 2 - 60);
   }
+
+  // A subtle field panel separates member data from the decorative background.
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.beginPath();
+  ctx.roundRect(W * 0.27, H * 0.30, W * 0.47, H * 0.60, 24);
+  ctx.fill();
 
   // fields
   const fx = W * 0.30;
@@ -180,7 +209,7 @@ export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
   // border
   ctx.beginPath();
   ctx.roundRect(2, 2, W - 4, H - 4, r);
-  ctx.strokeStyle = TEAL;
+  ctx.strokeStyle = NAVY;
   ctx.lineWidth = 4;
   ctx.stroke();
 

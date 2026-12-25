@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>UMSA · Design concepts</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;900&display=swap" rel="stylesheet" />
+    <style>
+      :root { --navy:#16324F; --teal:#0E8FA8; --coral:#E76F51; --mist:#F8FAFC; --muted:#64748B; }
+      * { box-sizing:border-box; }
+      body { margin:0; background:var(--mist); color:var(--navy); font-family:Vazirmatn,Tahoma,sans-serif; }
+      main { max-width:1180px; margin:auto; padding:42px 24px 64px; }
+      header { display:flex; align-items:center; gap:18px; margin-bottom:28px; }
+      header img { width:82px; height:62px; object-fit:contain; }
+      h1 { margin:0; font-size:28px; } header p { margin:5px 0 0; color:var(--muted); }
+      .note { padding:14px 18px; border:1px solid #F3C5B8; border-radius:14px; background:#FFF7F3; color:#9A4532; line-height:1.9; }
+      h2 { margin:34px 0 14px; font-size:21px; }
+      .logos { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+      .logo { padding:14px; text-align:center; border:1px solid #E2E8F0; border-radius:16px; background:white; }
+      .logo img { width:112px; height:112px; object-fit:contain; }
+      .logo strong { display:block; margin-top:6px; letter-spacing:1px; }
+      .concept { margin-top:18px; padding:22px; border:1px solid #E2E8F0; border-radius:20px; background:white; box-shadow:0 12px 30px #16324F0B; }
+      .concept h3 { margin:0 0 16px; font-size:17px; color:var(--muted); }
+      .certificate { position:relative; overflow:hidden; aspect-ratio:1.414; direction:ltr; border:1px solid #D9E2EC; background:#F8FAFC; }
+      .cert-head { height:12%; background:var(--navy); position:relative; }
+      .cert-head:after { content:""; position:absolute; inset:0 auto 0 0; width:48%; background:var(--teal); clip-path:polygon(0 0,100% 0,82% 100%,0 100%); }
+      .cert-date { position:absolute; z-index:2; top:5%; left:4%; color:white; font:700 14px Arial; }
+      .cert-logos { position:absolute; z-index:2; top:2.5%; right:3%; display:flex; gap:8px; padding:6px 10px; border-radius:8px; background:#FFFFFFED; }
+      .cert-logos img { height:38px; max-width:120px; object-fit:contain; }
+      .cert-body { width:72%; padding:5% 5% 0; direction:rtl; }
+      .cert-body h4 { margin:0 0 8px; color:var(--teal); font:700 30px Georgia,serif; letter-spacing:2px; }
+      .cert-body .small { color:var(--muted); font-size:12px; }
+      .cert-name { margin:14px 0; padding-bottom:8px; border-bottom:2px solid #B9DDE4; color:var(--navy); font-size:25px; font-weight:700; }
+      .cert-copy { color:#475569; font-size:12px; line-height:2; }
+      .cert-footer { position:absolute; bottom:5%; right:5%; display:flex; gap:38px; color:var(--navy); font-size:11px; text-align:center; }
+      .cert-footer span { display:block; min-width:110px; padding-top:8px; border-top:1px solid #94A3B8; }
+      .cert-code { position:absolute; left:5%; bottom:5%; color:var(--teal); font:700 11px Arial; direction:ltr; }
+      .card { display:grid; grid-template-columns:22% 18% 1fr 18%; gap:14px; align-items:center; min-height:220px; padding:18px; border-radius:18px; background:linear-gradient(110deg,var(--navy),var(--teal)); color:white; direction:rtl; }
+      .card-brand img { width:120px; height:54px; object-fit:contain; padding:6px; border-radius:8px; background:white; }
+      .card h4 { margin:12px 0 4px; font-size:20px; } .card p { margin:0; opacity:.85; font-size:12px; }
+      .card-photo { display:grid; place-items:center; min-height:130px; border-radius:14px; background:#FFFFFF24; border:1px solid #FFFFFF55; font-size:28px; font-weight:900; }
+      .card-fields { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:16px; border-radius:14px; background:#FFFFFFED; color:var(--navy); }
+      .card-fields small { display:block; color:var(--muted); } .card-fields strong { display:block; margin-top:4px; }
+      .card-qr { display:grid; place-items:center; aspect-ratio:1; border-radius:10px; background:white; color:var(--navy); font:700 12px Arial; text-align:center; }
+      footer { margin-top:26px; color:var(--muted); font-size:12px; line-height:2; }
+      @media(max-width:800px){ .logos{grid-template-columns:repeat(2,1fr)} .card{grid-template-columns:1fr} .cert-body{width:82%} }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="./logos/umsa.png" alt="UMSA" />
+        <div><h1>UMSA · Design concepts</h1><p>یکپارچه‌سازی لوگو، گواهی و کارت عضویت</p></div>
+      </header>
+      <div class="note">این صفحه فقط پیش‌نمایش design concept است. تمام نام‌ها و شماره‌ها فرضی‌اند و هیچ اطلاعات شخصی از نمونه‌های Drive در این صفحه وجود ندارد.</div>
+      <h2>لوگوهای مفهومی بخش‌ها</h2>
+      <div class="logos">
+        <div class="logo"><img src="./logos/committees/scome.svg" alt="SCOME" /><strong>SCOME</strong></div>
+        <div class="logo"><img src="./logos/committees/scoph.svg" alt="SCOPH" /><strong>SCOPH</strong></div>
+        <div class="logo"><img src="./logos/committees/scora.svg" alt="SCORA" /><strong>SCORA</strong></div>
+        <div class="logo"><img src="./logos/committees/scorp.svg" alt="SCORP" /><strong>SCORP</strong></div>
+        <div class="logo"><img src="./logos/committees/scor.svg" alt="SCOR" /><strong>SCOR</strong></div>
+        <div class="logo"><img src="./logos/committees/pr.svg" alt="PR" /><strong>PR</strong></div>
+        <div class="logo"><img src="./logos/committees/sparks.svg" alt="SPARKS" /><strong>SPARKS</strong></div>
+        <div class="logo"><img src="./logos/committees/pub.svg" alt="PUB" /><strong>PUB</strong></div>
+      </div>
+      <h2>گواهی · concept</h2>
+      <div class="concept">
+        <h3>فضای خواندن بیشتر، هدر یکپارچه و QR در گوشهٔ امن</h3>
+        <div class="certificate">
+          <div class="cert-head"></div><div class="cert-date">DATE: SAMPLE</div>
+          <div class="cert-logos"><img src="./logos/umsa.png" alt="UMSA" /><img src="./logos/university.png" alt="University" /></div>
+          <div class="cert-body"><h4>CERTIFICATE</h4><div class="small">OF PARTICIPATION · گواهی نمونه</div><div class="cert-name">نام نمونه</div><div class="cert-copy">این متن فقط برای بررسی چیدمان است.<br />عنوان برنامهٔ نمونه، تاریخ نمونه و توضیحات برنامه در این بخش قرار می‌گیرند.</div></div>
+          <div class="cert-footer"><span>دبیر انجمن</span><span>مسئول برنامه</span></div><div class="cert-code">VERIFY: SAMPLE-CODE</div>
+        </div>
+      </div>
+      <h2>کارت عضویت · concept</h2>
+      <div class="concept">
+        <h3>هدر تیره، پلاک لوگو و پنل اطلاعات با کنتراست بالا</h3>
+        <div class="card">
+          <div class="card-brand"><img src="./logos/umsa.png" alt="UMSA" /><h4>کارت عضویت</h4><p>انجمن علمی دانشجویان پزشکی ارومیه</p></div>
+          <div class="card-photo">نمونه</div>
+          <div class="card-fields"><div><small>نام نمونه</small><strong>نام و نام خانوادگی</strong></div><div><small>شماره عضویت</small><strong>UMSA-SAMPLE</strong></div><div><small>کمیته</small><strong>SCOME</strong></div><div><small>اعتبار تا</small><strong>تاریخ نمونه</strong></div></div>
+          <div class="card-qr">QR<br />SAMPLE</div>
+        </div>
+      </div>
+      <footer>این artworkها concept هستند و قبل از جایگزینی برند رسمی باید توسط owner تأیید شوند. PDFهای نمونه و اطلاعات شخصی در این پیش‌نمایش استفاده نشده‌اند.</footer>
+    </main>
+  </body>
+</html>

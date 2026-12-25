@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">SCOR — UMSA</title>
+  <circle cx="256" cy="256" r="248" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="218" fill="none" stroke="#D1495B" stroke-width="24" stroke-linecap="round" stroke-dasharray="310 44" transform="rotate(-90 256 256)"/>
+  <circle cx="256" cy="256" r="178" fill="#D1495B" opacity=".08"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M226 112c-62 66-24 108 24 140 48 32 72 68 38 116-25 36-74 28-90-8-16-36 10-68 42-88" fill="none" stroke="#D1495B" stroke-width="28" stroke-linecap="round"/>
+      <path d="M286 112c62 66 24 108-24 140-48 32-72 68-38 116 25 36 74 28 90-8 16-36-10-68-42-88" fill="none" stroke="#D1495B" stroke-width="28" stroke-linecap="round"/>
+      <path d="M256 112v212" fill="none" stroke="#16324F" stroke-width="12" stroke-linecap="round" opacity=".65"/>
+    </g>
+  <text x="256" y="438" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" letter-spacing="4" fill="#16324F">SCOR</text>
+</svg>

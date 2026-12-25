@@ -8,7 +8,7 @@ interface AuthState {
   loading: boolean;
   initialized: boolean;
   init: () => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   setProfile: (p: Profile) => void;
 }
@@ -31,8 +31,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ profile: null, loading: false, initialized: true });
     }
   },
-  login: async (email, password) => {
-    const session = await dbSignIn(email, password);
+  login: async (identifier, password) => {
+    const session = await dbSignIn(identifier, password);
     set({ profile: session.profile, email: session.email });
   },
   logout: async () => {

@@ -9,7 +9,7 @@ import { assetUrl } from '../lib/assets';
 export default function Login() {
   const { profile, login } = useAuthStore();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -19,7 +19,7 @@ export default function Login() {
     e.preventDefault();
     setLoading(true);
     try {
-      await login(email.trim(), password);
+      await login(identifier.trim(), password);
       toast('خوش آمدید');
       navigate('/');
     } catch (err) {
@@ -41,15 +41,14 @@ export default function Login() {
         <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-lg">
           <h2 className="mb-5 text-lg font-bold text-slate-800">ورود به سامانه</h2>
           <div className="space-y-4">
-            <Field label="ایمیل">
+            <Field label="ایمیل یا شماره دانشجویی">
               <Input
-                type="email"
+                type="text"
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="example@umsa.ir"
-                dir="ltr"
-                className="text-left"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="example@umsa.ir یا شماره دانشجویی"
+                dir="auto"
               />
             </Field>
             <Field label="رمز عبور">
@@ -74,6 +73,12 @@ export default function Login() {
             </Link>
           </p>
         </form>
+
+        {isSupabaseConfigured && (
+          <p className="mt-4 text-center text-xs leading-6 text-slate-500">
+            اگر تازه ثبت‌نام کرده‌اید، ابتدا ایمیل خود را تأیید کنید.
+          </p>
+        )}
 
         {!isSupabaseConfigured && (
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-800">
