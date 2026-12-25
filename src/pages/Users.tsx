@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import { Badge, Button, EmptyState, Field, Input, Modal, Select, Spinner, toast } from '../components/ui';
+import { Badge, Button, CommitteeMultiSelect, EmptyState, Field, Input, Modal, Select, Spinner, toast } from '../components/ui';
 import { createLocalUser, listCommittees, listMembers, listProfiles, updateMember, updateProfile } from '../lib/db';
 import type { Committee, Member, Profile, Role } from '../lib/types';
 import { ROLE_LABELS } from '../lib/types';
 import { useAuthStore } from '../store/authStore';
+import { committeeIdsOf } from '../lib/permissions';
 
 const ROLE_COLORS: Record<Role, string> = {
   super_admin: '#dc2626',
@@ -22,7 +23,7 @@ export default function Users() {
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Profile | null>(null);
-  const [form, setForm] = useState({ email: '', password: '', full_name: '', role: 'member' as Role, committee_id: '', member_id: '', position: '' });
+  const [form, setForm] = useState({ email: '', password: '', full_name: '', role: 'member' as Role, committee_id: '', committee_ids: [] as string[], member_id: '', position: '' });
   const [position, setPosition] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -44,8 +45,8 @@ export default function Users() {
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (form.role === 'committee_head' && !form.committee_id) {
-      toast('برای مسئول کمیته انتخاب کمیته الزامی است', 'error');
+    if (form.role === 'committee_head' && form.committee_ids.length === 0) {
+      toast('برای مسئول کمیته انتخاب حداقل یک کمیته الزامی است', 'error');
       return;
     }
     setSaving(true);
@@ -55,13 +56,14 @@ export default function Users() {
         form.password,
         form.full_name.trim(),
         form.role,
-        form.committee_id || null,
+        form.committee_ids[0] || null,
         form.member_id || null,
+        form.committee_ids,
       );
       if (form.member_id) await updateMember(form.member_id, { position: form.position.trim() });
       toast('کاربر ساخته شد');
       setCreateOpen(false);
-      setForm({ email: '', password: '', full_name: '', role: 'member', committee_id: '', member_id: '', position: '' });
+      setForm({ email: '', password: '', full_name: '', role: 'member', committee_id: '', committee_ids: [], member_id: '', position: '' });
       load();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در ساخت کاربر', 'error');
@@ -72,11 +74,17 @@ export default function Users() {
 
   const saveEdit = async () => {
     if (!editTarget) return;
+    const committeeIds = committeeIdsOf(editTarget);
+    if (editTarget.role === 'committee_head' && committeeIds.length === 0) {
+      toast('برای مسئول کمیته انتخاب حداقل یک کمیته الزامی است', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await updateProfile(editTarget.id, {
         role: editTarget.role,
-        committee_id: editTarget.committee_id,
+        committee_id: committeeIds[0] ?? null,
+        committee_ids: committeeIds,
         member_id: editTarget.member_id,
         is_active: editTarget.is_active,
       });
@@ -126,13 +134,19 @@ export default function Users() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {profiles.map((p) => {
-                const committee = committees.find((c) => c.id === p.committee_id);
+                const profileCommittees = committeeIdsOf(p)
+                  .map((id) => committees.find((committee) => committee.id === id))
+                  .filter((committee): committee is Committee => Boolean(committee));
                 return (
                   <tr key={p.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 font-bold text-slate-800">{p.full_name}</td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-600" dir="ltr">{p.email}</td>
                     <td className="px-4 py-3"><Badge color={ROLE_COLORS[p.role]}>{ROLE_LABELS[p.role]}</Badge></td>
-                    <td className="px-4 py-3 text-slate-600">{committee ? committee.name : '—'}</td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {profileCommittees.length > 0
+                        ? profileCommittees.map((committee) => committee.name).join('، ')
+                        : '—'}
+                    </td>
                     <td className="px-4 py-3 text-slate-600">{members.find((member) => member.id === p.member_id)?.position || '—'}</td>
                     <td className="px-4 py-3"><Badge color={p.is_active ? '#059669' : '#94a3b8'}>{p.is_active ? 'فعال' : 'غیرفعال'}</Badge></td>
                     <td className="px-4 py-3">
@@ -172,13 +186,12 @@ export default function Users() {
               ))}
             </Select>
           </Field>
-          <Field label="کمیته (برای مسئول کمیته)">
-            <Select value={form.committee_id} onChange={(e) => setForm({ ...form, committee_id: e.target.value })}>
-              <option value="">بدون کمیته</option>
-              {committees.map((c) => (
-                <option key={c.id} value={c.id}>{c.name} — {c.name_fa}</option>
-              ))}
-            </Select>
+          <Field label="کمیته‌ها / گروه‌های کاری" hint="برای مسئول کمیته حداقل یک مورد انتخاب کنید.">
+            <CommitteeMultiSelect
+              committees={committees}
+              value={form.committee_ids}
+              onChange={(ids) => setForm({ ...form, committee_ids: ids, committee_id: ids[0] ?? '' })}
+            />
           </Field>
           <Field label="اتصال به عضو (برای عضو عادی)">
             <Select value={form.member_id} onChange={(e) => setForm({ ...form, member_id: e.target.value })}>
@@ -212,13 +225,16 @@ export default function Users() {
                 ))}
               </Select>
             </Field>
-            <Field label="کمیته">
-              <Select value={editTarget.committee_id ?? ''} onChange={(e) => setEditTarget({ ...editTarget, committee_id: e.target.value || null })}>
-                <option value="">بدون کمیته</option>
-                {committees.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name} — {c.name_fa}</option>
-                ))}
-              </Select>
+            <Field label="کمیته‌ها / گروه‌های کاری">
+              <CommitteeMultiSelect
+                committees={committees}
+                value={committeeIdsOf(editTarget)}
+                onChange={(ids) => setEditTarget({
+                  ...editTarget,
+                  committee_id: ids[0] ?? null,
+                  committee_ids: ids,
+                })}
+              />
             </Field>
             <Field label="اتصال به عضو">
               <Select value={editTarget.member_id ?? ''} onChange={(e) => {

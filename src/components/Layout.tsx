@@ -40,7 +40,7 @@ export default function Layout() {
   const [open, setOpen] = useState(false);
 
   const visibleNav = NAV.filter((item) => {
-    if (item.to === '/my-profile') return profile?.role === 'member';
+    if (item.to === '/my-profile') return Boolean(profile?.member_id);
     if (item.to === '/members' && profile?.role === 'member') return false;
     if (!item.perm) return true;
     return can(profile, item.perm as never);

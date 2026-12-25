@@ -7,12 +7,12 @@ import { addDaysIso, downloadBlob, safeFilename, toFaDigits, toJalali } from '..
 import { CARD_PDF_HEIGHT, CARD_PDF_WIDTH, cardToPdfBlob, renderCard } from '../lib/card';
 import { batchToPngZip, canvasToPngBlob } from '../lib/certificate';
 import { useAuthStore } from '../store/authStore';
-import { can, canManageMember } from '../lib/permissions';
+import { can, canManageMember, committeeIdsOf, sharesProfileCommittee } from '../lib/permissions';
 
 export default function Cards() {
   const { profile } = useAuthStore();
   const canIssue = can(profile, 'cards.issue')
-    && (profile?.role !== 'committee_head' || Boolean(profile.committee_id));
+    && (profile?.role !== 'committee_head' || committeeIdsOf(profile).length > 0);
   const [cards, setCards] = useState<MembershipCard[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [committeesById, setCommitteesById] = useState<Map<string, Committee>>(new Map());
@@ -42,9 +42,10 @@ export default function Cards() {
   const visibleCards = useMemo(() => {
     if (profile?.role === 'member') return cards.filter((c) => c.member_id === profile.member_id);
     if (profile?.role === 'committee_head') {
-      return profile.committee_id
-        ? cards.filter((c) => members.find((m) => m.id === c.member_id)?.committee_id === profile.committee_id)
-        : [];
+      return cards.filter((card) => {
+        const member = members.find((item) => item.id === card.member_id);
+        return member ? member.id === profile.member_id || sharesProfileCommittee(profile, member) : false;
+      });
     }
     return cards;
   }, [cards, members, profile]);
@@ -54,12 +55,15 @@ export default function Cards() {
   const renderOne = async (card: MembershipCard) => {
     const member = memberOf(card);
     if (!member) throw new Error('عضو یافت نشد');
-    const committee = member.committee_id ? committeesById.get(member.committee_id) : undefined;
+    const memberCommittees = committeeIdsOf(member)
+      .map((id) => committeesById.get(id))
+      .filter((committee): committee is Committee => Boolean(committee));
+    const primaryCommittee = memberCommittees[0];
     return renderCard({
       member,
-      committeeName: committee?.name ?? '',
-      committeeNameFa: committee?.name_fa ?? '',
-      committeeColor: committee?.color,
+      committeeName: memberCommittees.map((committee) => committee.name).join('، '),
+      committeeNameFa: memberCommittees.map((committee) => committee.name_fa).join('، '),
+      committeeColor: primaryCommittee?.color,
       cardCode: card.code,
       expiryDate: card.expiry_date,
     });
@@ -149,7 +153,7 @@ export default function Cards() {
   const doIssue = async (e: React.FormEvent) => {
     e.preventDefault();
     const member = visibleMembers.find((m) => m.id === issueForm.member_id);
-    if (!member || !canManageMember(profile, member)) {
+    if (!canIssue || !member || !canManageMember(profile, member)) {
       toast('عضو را در محدوده دسترسی خود انتخاب کنید', 'error');
       return;
     }
@@ -191,9 +195,7 @@ export default function Cards() {
 
   const visibleMembers = useMemo(() => {
     if (profile?.role === 'committee_head') {
-      return profile.committee_id
-        ? members.filter((m) => m.committee_id === profile.committee_id)
-        : [];
+      return members.filter((member) => member.id === profile.member_id || sharesProfileCommittee(profile, member));
     }
     if (profile?.role === 'member') return members.filter((m) => m.id === profile.member_id);
     return members;

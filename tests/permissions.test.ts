@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canManageActivity, canManageActivityPhotos, canManageCertificate, canManageMember, canViewMember } from '../src/lib/permissions';
+import { canManageActivity, canManageActivityPhotos, canManageCertificate, canManageMember, canViewMember, committeeIdsOf, isOwnMemberProfile, sharesProfileCommittee } from '../src/lib/permissions';
 import type { Profile } from '../src/lib/types';
 
 function profile(role: Profile['role'], committee_id: string | null = 'committee-a', member_id: string | null = null): Profile {
@@ -44,5 +44,23 @@ describe('role scope', () => {
     const member = profile('member', 'committee-a', 'member-a');
     expect(canViewMember(member, { id: 'member-a', committee_id: 'committee-a' })).toBe(true);
     expect(canViewMember(member, { id: 'member-b', committee_id: 'committee-a' })).toBe(false);
+  });
+
+  it('supports multiple committees and keeps legacy rows readable', () => {
+    const head = { ...profile('committee_head', 'committee-a'), committee_ids: ['committee-a', 'committee-b'] };
+    const member = { committee_id: 'committee-c', committee_ids: ['committee-b', 'committee-c'] };
+    expect(sharesProfileCommittee(head, member)).toBe(true);
+    expect(canManageMember(head, member)).toBe(true);
+    expect(committeeIdsOf({ committee_id: 'legacy-committee' })).toEqual(['legacy-committee']);
+    expect(committeeIdsOf(member)).toEqual(['committee-b', 'committee-c']);
+  });
+
+  it('keeps self-service tied to the member link after a role change', () => {
+    const linked = profile('committee_head', null, 'member-a');
+    expect(isOwnMemberProfile(linked, 'member-a')).toBe(true);
+    expect(canViewMember(linked, { id: 'member-a', committee_id: null })).toBe(true);
+    expect(canManageMember(linked, { committee_id: null })).toBe(false);
+    expect(isOwnMemberProfile({ ...linked, is_active: false }, 'member-a')).toBe(false);
+    expect(isOwnMemberProfile(linked, 'member-b')).toBe(false);
   });
 });

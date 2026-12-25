@@ -75,6 +75,40 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...props} className={clsx(inputCls, props.className)} />;
 }
 
+/** Checkbox group for members who can belong to several committees/groups. */
+export function CommitteeMultiSelect({
+  committees,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  committees: Array<{ id: string; name: string; name_fa: string }>;
+  value: string[];
+  onChange: (ids: string[]) => void;
+  disabled?: boolean;
+}) {
+  const toggle = (id: string) => {
+    onChange(value.includes(id) ? value.filter((item) => item !== id) : [...value, id]);
+  };
+  return (
+    <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+      {committees.length === 0 && <p className="px-2 py-1 text-xs text-slate-400">کمیته‌ای ثبت نشده است</p>}
+      {committees.map((committee) => (
+        <label key={committee.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+          <input
+            type="checkbox"
+            checked={value.includes(committee.id)}
+            disabled={disabled}
+            onChange={() => toggle(committee.id)}
+            className="h-4 w-4 accent-umsa-teal"
+          />
+          <span>{committee.name} — {committee.name_fa}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 // ─── Badge ───────────────────────────────────────────────────────────────────
 
 export function Badge({ children, color = '#0e8fa8', className }: { children: React.ReactNode; color?: string; className?: string }) {
@@ -271,7 +305,7 @@ export function PrivateImage({ src, alt, className }: { src: string; alt: string
   if (!resolvedSrc) {
     return <div className={clsx('flex items-center justify-center bg-slate-100 text-xs text-slate-400', className)}>{failed ? 'تصویر در دسترس نیست' : 'در حال بارگذاری…'}</div>;
   }
-  return <img src={resolvedSrc} alt={alt} className={className} loading="lazy" onError={() => { setResolvedSrc(''); setFailed(true); }} />;
+  return <img key={resolvedSrc} src={resolvedSrc} alt={alt} className={className} loading="eager" onError={() => { setResolvedSrc(''); setFailed(true); }} />;
 }
 
 export function Avatar({ name, src, size = 'md' }: { name: string; src?: string; size?: 'sm' | 'md' | 'lg' }) {
@@ -294,7 +328,7 @@ export function Avatar({ name, src, size = 'md' }: { name: string; src?: string;
     return () => { active = false; };
   }, [src]);
   if (resolvedSrc) {
-    return <img src={resolvedSrc} alt={name} className={clsx('rounded-full object-cover', sizes[size])} onError={() => setResolvedSrc('')} />;
+    return <img key={resolvedSrc} src={resolvedSrc} alt={name} className={clsx('rounded-full object-cover', sizes[size])} onError={() => setResolvedSrc('')} />;
   }
   return (
     <div className={clsx('flex items-center justify-center rounded-full bg-umsa-tealLight font-bold text-umsa-tealDark', sizes[size])}>

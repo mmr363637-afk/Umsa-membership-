@@ -42,6 +42,8 @@ import {
 } from './localDb';
 import { DEMO_COMMITTEES, DEMO_PASSWORDS, buildSeedState, defaultTemplates } from './seed';
 import { genCode, toEnDigits, todayIso, uid } from './utils';
+import { committeeIdsOf, isOwnMemberProfile, sharesProfileCommittee } from './permissions';
+import { clearImageCache } from './storage';
 
 export { isSupabaseConfigured };
 
@@ -103,6 +105,7 @@ async function completeSignIn(
 }
 
 export async function signIn(identifier: string, password: string): Promise<SessionUser> {
+  clearImageCache();
   const loginIdentifier = identifier.trim();
   if (!loginIdentifier) throw new Error('ایمیل یا شماره دانشجویی را وارد کنید.');
   const sb = getSupabase();
@@ -281,6 +284,7 @@ export async function signUp(
 }
 
 export async function signOut(): Promise<void> {
+  clearImageCache();
   const sb = getSupabase();
   if (sb) {
     await sb.auth.signOut();
@@ -297,6 +301,7 @@ export async function getSession(): Promise<SessionUser | null> {
     const profile = await fetchProfileById(data.session.user.id);
     if (!profile || !profile.is_active) {
       await sb.auth.signOut();
+      clearImageCache();
       return null;
     }
     if (profile.role === 'super_admin') await ensureBaseData();
@@ -470,9 +475,15 @@ export async function deleteCommittee(id: string): Promise<void> {
   if (!sb) {
     updateLocalState((s) => {
       s.committees = s.committees.filter((x) => x.id !== id);
-      s.members.forEach((m) => { if (m.committee_id === id) m.committee_id = null; });
+      s.members.forEach((m) => {
+        m.committee_ids = (m.committee_ids ?? committeeIdsOf(m)).filter((committeeId) => committeeId !== id);
+        if (m.committee_id === id) m.committee_id = m.committee_ids[0] ?? null;
+      });
       s.activities.forEach((a) => { if (a.committee_id === id) a.committee_id = null; });
-      s.profiles.forEach((p) => { if (p.committee_id === id) p.committee_id = null; });
+      s.profiles.forEach((p) => {
+        p.committee_ids = (p.committee_ids ?? committeeIdsOf(p)).filter((committeeId) => committeeId !== id);
+        if (p.committee_id === id) p.committee_id = p.committee_ids[0] ?? null;
+      });
     });
     return;
   }
@@ -497,10 +508,83 @@ export async function getMember(id: string): Promise<Member | null> {
   return (data as Member) ?? null;
 }
 
+type CommitteeFields = {
+  committee_id?: string | null;
+  committee_ids?: string[] | null;
+};
+
+function cleanCommitteeIds(ids: string[] | null | undefined): string[] {
+  return Array.isArray(ids)
+    ? [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+    : [];
+}
+
+/**
+ * Keep the legacy primary committee and the complete array in sync.
+ *
+ * A non-empty array is an explicit, complete replacement. Older callers and
+ * legacy rows often only provide `committee_id` (or an empty array), so those
+ * values are merged with the current row instead of being mistaken for a
+ * request to delete every other committee. The UI clears assignments by
+ * sending both `committee_id: null` and `committee_ids: []`.
+ */
+function normalizeCommitteeFields<T extends CommitteeFields>(input: T, existing?: CommitteeFields | null): T {
+  const hasArray = Object.prototype.hasOwnProperty.call(input, 'committee_ids')
+    && input.committee_ids !== undefined;
+  const hasLegacy = Object.prototype.hasOwnProperty.call(input, 'committee_id')
+    && input.committee_id !== undefined;
+  if (!hasArray && !hasLegacy) {
+    // Undefined is “not supplied”, not an instruction to write null/[] into a
+    // partial update. Remove those keys before Object.assign or Supabase sees them.
+    const cleaned = { ...input };
+    if ('committee_id' in cleaned && cleaned.committee_id === undefined) delete cleaned.committee_id;
+    if ('committee_ids' in cleaned && cleaned.committee_ids === undefined) delete cleaned.committee_ids;
+    return cleaned;
+  }
+
+  const explicitIds = cleanCommitteeIds(input.committee_ids);
+  const existingIds = committeeIdsOf(existing);
+  const oldPrimary = existing?.committee_id ?? existingIds[0] ?? null;
+  const nextPrimary = input.committee_id ?? null;
+  const explicitClear = hasArray && hasLegacy && explicitIds.length === 0 && nextPrimary === null;
+  let ids: string[];
+  let primary: string | null;
+
+  if (explicitClear) {
+    ids = [];
+    primary = null;
+  } else if (explicitIds.length > 0) {
+    // Include a supplied legacy primary even if a caller sent an inconsistent
+    // array; the array remains the complete set of the supplied values.
+    ids = [...new Set([...explicitIds, ...committeeIdsOf(input)])];
+    primary = nextPrimary && ids.includes(nextPrimary) ? nextPrimary : ids[0];
+  } else if (nextPrimary) {
+    // A legacy-only primary update retains the other memberships. If an empty
+    // array accompanied it, that array is legacy data, not a clear operation.
+    ids = [nextPrimary, ...existingIds.filter((id) => id !== nextPrimary)];
+    primary = nextPrimary;
+  } else if (hasLegacy && !hasArray) {
+    // Removing only the legacy primary leaves any other memberships intact.
+    ids = existingIds.filter((id) => id !== oldPrimary);
+    primary = ids[0] ?? null;
+  } else {
+    // An empty array by itself must not erase a legacy row's assignments.
+    ids = existingIds;
+    primary = existing?.committee_id ?? ids[0] ?? null;
+  }
+  if (!existing && !explicitClear) {
+    // Creation and legacy rows have no separate existing row to consult.
+    ids = [...new Set([...ids, ...committeeIdsOf(input)])];
+    primary = primary ?? ids[0] ?? null;
+  }
+  if (primary) ids = [primary, ...ids.filter((id) => id !== primary)];
+  return { ...input, committee_id: primary, committee_ids: ids };
+}
+
 export async function createMember(input: NewMember, id = uid()): Promise<Member> {
   const sb = getSupabase();
   const now = new Date().toISOString();
-  const row: Member = { ...input, id, created_at: now, updated_at: now };
+  const row: Member = { ...normalizeCommitteeFields(input), id, created_at: now, updated_at: now };
   if (!sb) {
     const state = loadLocalState();
     const studentNumber = normalizeStudentNumber(row.student_number);
@@ -518,7 +602,20 @@ export async function createMember(input: NewMember, id = uid()): Promise<Member
 
 export async function updateMember(id: string, patch: Partial<Member>): Promise<void> {
   const sb = getSupabase();
-  const full = { ...patch, updated_at: new Date().toISOString() };
+  const hasCommitteePatch = 'committee_id' in patch || 'committee_ids' in patch;
+  let existing: CommitteeFields | null = null;
+  if (hasCommitteePatch) {
+    if (sb) {
+      const { data, error } = await sb.from(umsaTable('members'))
+        .select('committee_id, committee_ids').eq('id', id).single();
+      if (error) throw new Error(error.message);
+      existing = data as CommitteeFields;
+    } else {
+      existing = loadLocalState().members.find((member) => member.id === id) ?? null;
+    }
+  }
+  const committeePatch = hasCommitteePatch ? normalizeCommitteeFields(patch, existing) : patch;
+  const full = { ...committeePatch, updated_at: new Date().toISOString() };
   if (!sb) {
     updateLocalState((s) => {
       const m = s.members.find((x) => x.id === id);
@@ -561,7 +658,7 @@ export async function updateOwnMember(memberId: string, patch: SelfMemberPatch):
   const sb = getSupabase();
   if (!sb) {
     const session = await getSession();
-    if (!session || session.profile.role !== 'member' || session.profile.member_id !== memberId) {
+    if (!session || !isOwnMemberProfile(session.profile, memberId)) {
       throw new Error('شما فقط می‌توانید اطلاعات پرونده عضو خود را ویرایش کنید.');
     }
     updateLocalState((state) => {
@@ -673,6 +770,23 @@ export async function updateActivity(id: string, patch: Partial<Activity>): Prom
     return;
   }
   const { error } = await sb.from(umsaTable('activities')).update(patch).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+/** Update only the private photo archive, including for the PR role. */
+export async function updateActivityPhotos(id: string, photoUrls: string[]): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) {
+    updateLocalState((s) => {
+      const activity = s.activities.find((item) => item.id === id);
+      if (activity) activity.photo_urls = [...photoUrls];
+    });
+    return;
+  }
+  const { error } = await sb.rpc('umsa_update_activity_photos', {
+    p_activity_id: id,
+    p_photo_urls: photoUrls,
+  });
   if (error) throw new Error(error.message);
 }
 
@@ -986,7 +1100,12 @@ export async function verifyMembershipPublic(code: string): Promise<PublicMember
   if (!card) return null;
   const member = state.members.find((m) => m.id === card.member_id);
   if (!member) return null;
-  const committee = state.committees.find((c) => c.id === member.committee_id);
+  const committees = committeeIdsOf(member)
+    .map((committeeId) => state.committees.find((committee) => committee.id === committeeId))
+    .filter((committee) => Boolean(committee));
+  const committeeName = committees.length > 0
+    ? committees.map((committee) => `${committee!.name} — ${committee!.name_fa}`).join('، ')
+    : null;
   return {
     code: card.code,
     status: card.status,
@@ -995,7 +1114,7 @@ export async function verifyMembershipPublic(code: string): Promise<PublicMember
     last_name: member.last_name,
     membership_number: member.membership_number,
     entry_year: member.entry_year,
-    committee_name: committee ? `${committee.name} — ${committee.name_fa}` : null,
+    committee_name: committeeName,
     position: member.position,
     member_active: member.is_active,
   };
@@ -1049,18 +1168,14 @@ function canViewAllMessages(profile: Profile): boolean {
 }
 
 function canMessageMember(profile: Profile, member: Member): boolean {
-  if (profile.role === 'member') return profile.member_id === member.id;
+  if (isOwnMemberProfile(profile, member.id)) return true;
   if (canViewAllMessages(profile)) return true;
-  return profile.role === 'committee_head'
-    && Boolean(profile.committee_id)
-    && member.committee_id === profile.committee_id;
+  return profile.role === 'committee_head' && sharesProfileCommittee(profile, member);
 }
 
 function canReviewMemberLocally(profile: Profile, member: Member | undefined): boolean {
   if (isManagerRole(profile.role)) return true;
-  return profile.role === 'committee_head'
-    && Boolean(profile.committee_id)
-    && member?.committee_id === profile.committee_id;
+  return profile.role === 'committee_head' && sharesProfileCommittee(profile, member);
 }
 
 export async function listCardRequests(): Promise<CardRequest[]> {
@@ -1071,12 +1186,12 @@ export async function listCardRequests(): Promise<CardRequest[]> {
     const state = loadLocalState();
     if (canViewAllMessages(session.profile)) return state.card_requests;
     if (session.profile.role === 'committee_head') {
-      if (!session.profile.committee_id) return [];
       const memberIds = new Set(
         state.members
-          .filter((member) => member.committee_id === session.profile.committee_id)
+          .filter((member) => sharesProfileCommittee(session.profile, member))
           .map((member) => member.id),
       );
+      if (session.profile.member_id) memberIds.add(session.profile.member_id);
       return state.card_requests.filter((request) => memberIds.has(request.member_id));
     }
     return state.card_requests.filter((request) => request.member_id === session.profile.member_id);
@@ -1088,7 +1203,7 @@ export async function listCardRequests(): Promise<CardRequest[]> {
 
 export async function createCardRequest(input: NewCardRequest): Promise<CardRequest> {
   const session = await getSession();
-  if (!session || session.profile.role !== 'member' || session.profile.member_id !== input.member_id) {
+  if (!session || !isOwnMemberProfile(session.profile, input.member_id)) {
     throw new Error('درخواست کارت فقط برای پرونده عضو خودتان امکان‌پذیر است.');
   }
   const note = input.note.trim();
@@ -1164,7 +1279,8 @@ export async function listMessages(): Promise<AdminMessage[]> {
       : session.profile.role === 'committee_head'
         ? state.messages.filter((message) => {
           const member = state.members.find((item) => item.id === message.member_id);
-          return Boolean(session.profile.committee_id && member?.committee_id === session.profile.committee_id);
+          return message.member_id === session.profile.member_id
+            || (member ? sharesProfileCommittee(session.profile, member) : false);
         })
         : state.messages.filter((message) => message.member_id === session.profile.member_id);
     return [...messages].sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -1218,24 +1334,50 @@ export async function listProfiles(): Promise<Profile[]> {
 
 export async function updateProfile(id: string, patch: Partial<Profile>): Promise<void> {
   const sb = getSupabase();
+  const hasCommitteePatch = 'committee_id' in patch || 'committee_ids' in patch;
+  let existing: CommitteeFields | null = null;
+  if (hasCommitteePatch) {
+    if (sb) {
+      const { data, error } = await sb.from(umsaTable('profiles'))
+        .select('committee_id, committee_ids').eq('id', id).single();
+      if (error) throw new Error(error.message);
+      existing = data as CommitteeFields;
+    } else {
+      existing = loadLocalState().profiles.find((profile) => profile.id === id) ?? null;
+    }
+  }
+  const normalized = hasCommitteePatch ? normalizeCommitteeFields(patch, existing) : patch;
   if (!sb) {
     updateLocalState((s) => {
       const p = s.profiles.find((x) => x.id === id);
-      if (p) Object.assign(p, patch);
+      if (p) Object.assign(p, normalized);
     });
     return;
   }
-  const { error } = await sb.from(umsaTable('profiles')).update(patch).eq('id', id);
+  const { error } = await sb.from(umsaTable('profiles')).update(normalized).eq('id', id);
   if (error) throw new Error(error.message);
 }
 
-export async function createLocalUser(email: string, password: string, fullName: string, role: Role, committeeId: string | null, memberId: string | null): Promise<Profile> {
+export async function createLocalUser(
+  email: string,
+  password: string,
+  fullName: string,
+  role: Role,
+  committeeId: string | null,
+  memberId: string | null,
+  committeeIds?: string[],
+): Promise<Profile> {
   const sb = getSupabase();
+  const allCommitteeIds = committeeIdsOf({ committee_id: committeeId, committee_ids: committeeIds });
+  const primaryCommitteeId = allCommitteeIds[0] ?? null;
   if (sb) {
     // The Edge Function verifies the caller's JWT and checks the super-admin
     // role in Postgres. The service-role key never reaches the browser.
     const { data, error } = await sb.functions.invoke('umsa-create-user', {
-      body: { email, password, full_name: fullName, role, committee_id: committeeId, member_id: memberId },
+      body: {
+        email, password, full_name: fullName, role,
+        committee_id: primaryCommitteeId, committee_ids: allCommitteeIds, member_id: memberId,
+      },
     });
     if (error) {
       let message = error.message;
@@ -1254,7 +1396,16 @@ export async function createLocalUser(email: string, password: string, fullName:
       .eq('id', result.id)
       .single();
     if (profileError || !profile) throw new Error(profileError?.message || 'پروفایل کاربر ساخته نشد.');
-    return profile as Profile;
+    // Older deployments of the Edge Function only know committee_id. Apply
+    // the complete set through the super-admin-only profile policy as well.
+    const { data: updated, error: committeeError } = await sb
+      .from(umsaTable('profiles'))
+      .update({ committee_id: primaryCommitteeId, committee_ids: allCommitteeIds })
+      .eq('id', result.id)
+      .select('*')
+      .single();
+    if (committeeError) throw new Error(committeeError.message);
+    return (updated ?? profile) as Profile;
   }
   const state = loadLocalState();
   if (state.profiles.some((p) => p.email.toLowerCase() === email.toLowerCase())) {
@@ -1262,7 +1413,8 @@ export async function createLocalUser(email: string, password: string, fullName:
   }
   const profile: Profile = {
     id: uid(), email, full_name: fullName, role,
-    committee_id: committeeId, member_id: memberId, is_active: true,
+    committee_id: primaryCommitteeId, committee_ids: allCommitteeIds,
+    member_id: memberId, is_active: true,
     created_at: new Date().toISOString(),
   };
   updateLocalState((s) => s.profiles.push(profile));

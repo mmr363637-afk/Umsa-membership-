@@ -6,7 +6,7 @@ import { getAllState } from '../lib/db';
 import type { DbState } from '../lib/types';
 import { toFaDigits, toJalali } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
-import { can } from '../lib/permissions';
+import { can, committeeIdsOf, sharesProfileCommittee } from '../lib/permissions';
 
 export default function Dashboard() {
   const { profile } = useAuthStore();
@@ -22,29 +22,40 @@ export default function Dashboard() {
       .then(setState)
       .catch(() => setState(null))
       .finally(() => setLoading(false));
-  }, [profile?.role, profile?.committee_id, profile?.member_id]);
+  }, [profile?.role, profile?.committee_id, profile?.committee_ids, profile?.member_id]);
 
   const scopedState = useMemo(() => {
     if (!state || !profile || profile.role !== 'committee_head') return state;
-    const committeeId = profile.committee_id;
-    if (!committeeId) {
-      return { ...state, committees: [], members: [], activities: [], activity_people: [], certificates: [], records: [], cards: [], card_requests: [], messages: [] };
-    }
-    const activities = state.activities.filter((a) => a.committee_id === committeeId);
-    const activityIds = new Set(activities.map((a) => a.id));
-    const members = state.members.filter((m) => m.committee_id === committeeId);
-    const memberIds = new Set(members.map((m) => m.id));
+    const profileCommitteeIds = committeeIdsOf(profile);
+    const ownMemberId = profile.member_id;
+    const isOwnMember = (memberId: string | null) => Boolean(ownMemberId && memberId === ownMemberId);
+    const members = state.members.filter((member) =>
+      member.id === ownMemberId || sharesProfileCommittee(profile, member));
+    const memberIds = new Set(members.map((member) => member.id));
+    const sharedActivityIds = new Set(state.activities
+      .filter((activity) => Boolean(activity.committee_id && profileCommitteeIds.includes(activity.committee_id)))
+      .map((activity) => activity.id));
+    const ownActivityIds = new Set(state.activity_people
+      .filter((person) => isOwnMember(person.member_id))
+      .map((person) => person.activity_id));
+    state.certificates.forEach((certificate) => {
+      if (certificate.activity_id && isOwnMember(certificate.member_id)) ownActivityIds.add(certificate.activity_id);
+    });
+    const activityIds = new Set([...sharedActivityIds, ...ownActivityIds]);
     return {
       ...state,
-      committees: state.committees.filter((c) => c.id === committeeId),
+      committees: state.committees.filter((committee) => profileCommitteeIds.includes(committee.id)),
       members,
-      activities,
-      activity_people: state.activity_people.filter((p) => activityIds.has(p.activity_id)),
-      certificates: state.certificates.filter((c) => Boolean(c.activity_id && activityIds.has(c.activity_id))),
-      records: state.records.filter((r) => memberIds.has(r.member_id)),
-      cards: state.cards.filter((c) => memberIds.has(c.member_id)),
-      card_requests: state.card_requests.filter((r) => memberIds.has(r.member_id)),
-      messages: state.messages.filter((m) => memberIds.has(m.member_id)),
+      activities: state.activities.filter((activity) => activityIds.has(activity.id)),
+      activity_people: state.activity_people.filter((person) =>
+        sharedActivityIds.has(person.activity_id) || isOwnMember(person.member_id)),
+      certificates: state.certificates.filter((certificate) =>
+        Boolean(certificate.activity_id && sharedActivityIds.has(certificate.activity_id))
+        || isOwnMember(certificate.member_id)),
+      records: state.records.filter((record) => memberIds.has(record.member_id)),
+      cards: state.cards.filter((card) => memberIds.has(card.member_id)),
+      card_requests: state.card_requests.filter((request) => memberIds.has(request.member_id)),
+      messages: state.messages.filter((message) => memberIds.has(message.member_id)),
     };
   }, [state, profile]);
 
@@ -65,7 +76,7 @@ export default function Dashboard() {
     return scopedState.committees
       .map((c) => ({
         committee: c,
-        count: scopedState.members.filter((m) => m.committee_id === c.id && m.is_active).length,
+        count: scopedState.members.filter((member) => committeeIdsOf(member).includes(c.id) && member.is_active).length,
       }))
       .sort((a, b) => b.count - a.count);
   }, [scopedState]);

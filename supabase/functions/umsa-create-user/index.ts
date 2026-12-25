@@ -54,12 +54,19 @@ Deno.serve(async (request) => {
     const fullName = String(body.full_name ?? '').trim();
     const role = String(body.role ?? 'member');
     const committeeId = body.committee_id ? String(body.committee_id) : null;
+    const requestedCommitteeIds = Array.isArray(body.committee_ids)
+      ? [...new Set(body.committee_ids.map((id: unknown) => String(id)).filter(Boolean))] as string[]
+      : [];
+    const primaryCommitteeId = requestedCommitteeIds[0] ?? committeeId;
+    const committeeIds = requestedCommitteeIds.length > 0
+      ? requestedCommitteeIds
+      : primaryCommitteeId ? [primaryCommitteeId] : [];
     const memberId = body.member_id ? String(body.member_id) : null;
     if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 6 || !fullName) {
       return json({ error: 'Valid email, full name and a password of at least 6 characters are required' }, 400);
     }
     if (!roles.has(role)) return json({ error: 'Invalid role' }, 400);
-    if (role === 'committee_head' && !committeeId) {
+    if (role === 'committee_head' && !primaryCommitteeId) {
       return json({ error: 'A committee is required for a committee head' }, 400);
     }
 
@@ -76,7 +83,8 @@ Deno.serve(async (request) => {
       email: created.user.email ?? email,
       full_name: fullName,
       role,
-      committee_id: committeeId,
+      committee_id: primaryCommitteeId,
+      committee_ids: committeeIds,
       member_id: memberId,
       is_active: true,
     }, { onConflict: 'id' });

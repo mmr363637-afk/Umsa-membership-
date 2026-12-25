@@ -7,7 +7,7 @@ import {
   createCardRequest, createMessage, listCardRequests, listMembers, listMessages, reviewCardRequest,
 } from '../lib/db';
 import type { AdminMessage, CardRequest, CardRequestStatus, Member } from '../lib/types';
-import { can, canManageMember } from '../lib/permissions';
+import { can, canManageMember, sharesProfileCommittee } from '../lib/permissions';
 import { toFaDigits, toJalali } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
 
@@ -57,10 +57,12 @@ export default function Messages() {
 
   const visibleMembers = useMemo(() => {
     if (profile?.role === 'member') return members.filter((member) => member.id === profile.member_id);
-    if (profile?.role === 'committee_head') {
-      return members.filter((member) => Boolean(profile.committee_id) && member.committee_id === profile.committee_id);
-    }
-    return members;
+    const scoped = profile?.role === 'committee_head'
+      ? members.filter((member) => sharesProfileCommittee(profile, member))
+      : members;
+    const ownMember = members.find((member) => member.id === profile?.member_id);
+    if (ownMember && !scoped.some((member) => member.id === ownMember.id)) return [ownMember, ...scoped];
+    return scoped;
   }, [members, profile]);
 
   const visibleMemberIds = useMemo(() => new Set(visibleMembers.map((member) => member.id)), [visibleMembers]);
@@ -130,7 +132,7 @@ export default function Messages() {
 
   if (loading) return <div className="flex justify-center py-20"><Spinner /></div>;
 
-  const isMember = profile?.role === 'member';
+  const hasLinkedMember = Boolean(profile?.member_id);
 
   return (
     <div className="space-y-6">
@@ -139,13 +141,13 @@ export default function Messages() {
           <h1 className="text-2xl font-black text-umsa-navy">پیام‌ها و درخواست‌ها</h1>
           <p className="mt-1 text-sm text-slate-500">درخواست کارت عضویت و گفت‌وگوی یک‌به‌یک با مدیر انجمن</p>
         </div>
-        {isMember && <Button onClick={() => setRequestOpen(true)}><Plus className="h-4 w-4" /> درخواست کارت جدید</Button>}
+        {hasLinkedMember && <Button onClick={() => setRequestOpen(true)}><Plus className="h-4 w-4" /> درخواست کارت جدید</Button>}
       </div>
 
       <Card>
         <CardHeader title={`درخواست‌های کارت عضویت (${toFaDigits(visibleRequests.length)})`} />
         {visibleRequests.length === 0 ? (
-          <EmptyState title="درخواستی ثبت نشده است" description={isMember ? 'از دکمهٔ درخواست کارت جدید برای ثبت درخواست خود استفاده کنید.' : 'درخواست‌های اعضای این محدوده اینجا نمایش داده می‌شوند.'} />
+          <EmptyState title="درخواستی ثبت نشده است" description={hasLinkedMember ? 'از دکمهٔ درخواست کارت جدید برای ثبت درخواست خود استفاده کنید.' : 'درخواست‌های اعضای این محدوده اینجا نمایش داده می‌شوند.'} />
         ) : (
           <div className="divide-y divide-slate-100">
             {visibleRequests.map((request) => {

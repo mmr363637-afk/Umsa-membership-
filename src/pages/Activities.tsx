@@ -7,7 +7,7 @@ import type { Activity, ActivityStatus, Committee, Member } from '../lib/types';
 import { ACTIVITY_STATUS_LABELS } from '../lib/types';
 import { toFaDigits, toJalali } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
-import { can, canManageActivity } from '../lib/permissions';
+import { can, canManageActivity, committeeIdsOf } from '../lib/permissions';
 
 const emptyForm = {
   title: '', description: '', date: '', end_date: '', location: '',
@@ -18,7 +18,7 @@ const emptyForm = {
 export default function Activities() {
   const { profile } = useAuthStore();
   const canManage = can(profile, 'activities.manage')
-    && (profile?.role !== 'committee_head' || Boolean(profile.committee_id));
+    && (profile?.role !== 'committee_head' || committeeIdsOf(profile).length > 0);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [committees, setCommittees] = useState<Committee[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -45,29 +45,31 @@ export default function Activities() {
 
   useEffect(() => { load(); }, []);
 
-  const visibleActivities = activities.filter((a) => {
+  const profileCommitteeIds = committeeIdsOf(profile);
+  const visibleActivities = activities.filter((activity) => {
     if (profile?.role === 'committee_head') {
-      return Boolean(profile.committee_id) && a.committee_id === profile.committee_id;
+      return Boolean(activity.committee_id && profileCommitteeIds.includes(activity.committee_id));
     }
     return true;
   });
 
-  const visibleMembers = members.filter((m) => {
+  const visibleMembers = members.filter((member) => {
     if (profile?.role === 'committee_head') {
-      return Boolean(profile.committee_id) && m.committee_id === profile.committee_id;
+      return member.id === profile.member_id
+        || committeeIdsOf(member).some((id) => profileCommitteeIds.includes(id));
     }
-    if (profile?.role === 'member') return m.id === profile.member_id;
+    if (profile?.role === 'member') return member.id === profile.member_id;
     return true;
   });
   const visibleCommittees = profile?.role === 'committee_head'
-    ? committees.filter((c) => c.id === profile.committee_id)
+    ? committees.filter((committee) => profileCommitteeIds.includes(committee.id))
     : committees;
 
   const openCreate = () => {
     setEditing(null);
     setForm({
       ...emptyForm,
-      committee_id: profile?.role === 'committee_head' ? profile.committee_id ?? '' : '',
+      committee_id: profile?.role === 'committee_head' ? profileCommitteeIds[0] ?? '' : '',
     });
     setFormOpen(true);
   };
@@ -89,15 +91,15 @@ export default function Activities() {
       toast('شما به این فعالیت دسترسی ندارید', 'error');
       return;
     }
-    if (profile?.role === 'committee_head' && form.committee_id !== profile.committee_id) {
-      toast('فعالیت باید در کمیته خود شما ثبت شود', 'error');
+    if (profile?.role === 'committee_head' && !profileCommitteeIds.includes(form.committee_id)) {
+      toast('فعالیت باید در یکی از کمیته‌های تحت مدیریت شما ثبت شود', 'error');
       return;
     }
     setSaving(true);
     try {
       const payload = {
         ...form,
-        committee_id: profile?.role === 'committee_head' ? profile.committee_id : form.committee_id || null,
+        committee_id: form.committee_id || null,
         responsible_member_id: form.responsible_member_id || null,
         created_by: editing ? editing.created_by : profile?.id ?? null,
       };

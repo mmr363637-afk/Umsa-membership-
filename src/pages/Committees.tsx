@@ -5,7 +5,7 @@ import { createCommittee, deleteCommittee, listCommittees, listMembers, updateCo
 import type { Committee } from '../lib/types';
 import { toFaDigits } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
-import { can } from '../lib/permissions';
+import { can, committeeIdsOf } from '../lib/permissions';
 import { committeeLogoUrl } from '../lib/assets';
 
 const emptyForm = { name: '', name_fa: '', description: '', color: '#0e8fa8', is_active: true };
@@ -27,7 +27,10 @@ export default function Committees() {
     try {
       const [items, members] = await Promise.all([listCommittees(), listMembers()]);
       setCommittees(items);
-      setMemberCounts(new Map(items.map((c) => [c.id, members.filter((m) => m.committee_id === c.id).length])));
+      setMemberCounts(new Map(items.map((committee) => [
+        committee.id,
+        members.filter((member) => committeeIdsOf(member).includes(committee.id)).length,
+      ])));
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در بارگذاری', 'error');
     } finally {

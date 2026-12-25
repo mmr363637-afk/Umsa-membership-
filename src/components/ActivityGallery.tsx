@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ImagePlus, Trash2, Upload } from 'lucide-react';
 import { Button, Card, CardHeader, PrivateImage, toast } from './ui';
-import { updateActivity } from '../lib/db';
+import { updateActivityPhotos } from '../lib/db';
 import type { Activity } from '../lib/types';
 import { deleteImage, uploadImage } from '../lib/storage';
 import { toFaDigits } from '../lib/utils';
@@ -25,7 +25,7 @@ export default function ActivityGallery({
     setBusy(true);
     try {
       const url = await uploadImage(file, 'activities', { activityId: activity.id });
-      await updateActivity(activity.id, { photo_urls: [...photos, url] });
+      await updateActivityPhotos(activity.id, [...photos, url]);
       toast('عکس به آرشیو فعالیت اضافه شد');
       await onChanged();
     } catch (err) {
@@ -41,7 +41,7 @@ export default function ActivityGallery({
     setBusy(true);
     try {
       await deleteImage(url);
-      await updateActivity(activity.id, { photo_urls: photos.filter((photo) => photo !== url) });
+      await updateActivityPhotos(activity.id, photos.filter((photo) => photo !== url));
       toast('عکس از آرشیو حذف شد');
       await onChanged();
     } catch (err) {
