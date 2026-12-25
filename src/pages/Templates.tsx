@@ -9,19 +9,21 @@ import { uploadImage } from '../lib/storage';
 import { renderCertificate, type CertificateVariables } from '../lib/certificate';
 import { useAuthStore } from '../store/authStore';
 import { can } from '../lib/permissions';
+import { getSecretarySignatureDataUrl } from '../lib/branding';
 
 const SAMPLE_VARS: CertificateVariables = {
-  first_name: 'مهدی',
-  last_name: 'محمد رحیمی',
-  full_name: 'مهدی محمد رحیمی',
-  activity_title: 'کارگاه تزریقات بالینی',
-  date: '۱۷/۰۶/۲۰۲۶',
+  first_name: 'Mahdi',
+  last_name: 'Mohammad Rahimi',
+  full_name: 'Mahdi Mohammad Rahimi',
+  activity_title: 'Emergency Crash Cart & Resuscitation Preparedness Workshop',
+  date: '23/06/2026',
   issue_date: '23/06/2026',
-  role: 'شرکت‌کننده',
-  duration: '۸',
+  role: 'Participant',
+  duration: '8',
   committee: 'SCOME',
-  location: 'دانشکده پزشکی ارومیه',
+  location: 'Urmia',
   code: 'UMSA-XXXXXX',
+  letter_number: '49055',
   membership_number: 'UMSA-001',
 };
 
@@ -66,9 +68,10 @@ export default function Templates() {
     let cancelled = false;
     const t = setTimeout(async () => {
       try {
+        const secretarySignature = await getSecretarySignatureDataUrl();
         const canvas = await renderCertificate(
-          { id: 'preview', name: form.name, type: form.type, background_url: form.background_url, layout: form.layout, is_default: false, created_at: '' },
-          SAMPLE_VARS,
+          { id: 'preview', name: form.name, type: form.type, background_url: form.background_url, layout: form.layout, is_default: editing?.is_default ?? false, created_at: '' },
+          { ...SAMPLE_VARS, ...(secretarySignature ? { secretary_signature: secretarySignature } : {}) },
         );
         if (!cancelled) setPreviewUrl(canvas.toDataURL('image/png'));
       } catch {
@@ -76,7 +79,7 @@ export default function Templates() {
       }
     }, 350);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [form]);
+  }, [form, editing]);
 
   const openCreate = () => {
     setEditing(null);
@@ -315,7 +318,8 @@ export default function Templates() {
                           <Select value={b.font_family} onChange={(e) => updateBlock(b.id, { font_family: e.target.value })}>
                             <option value="vazir">وزیرمتن (فارسی)</option>
                             <option value="script">دست‌نویس (لاتین)</option>
-                            <option value="sans">Tahoma</option>
+                            <option value="sans">Tahoma / English sans</option>
+                            <option value="serif">Georgia / English serif</option>
                           </Select>
                         </Field>
                         <Field label="رنگ">

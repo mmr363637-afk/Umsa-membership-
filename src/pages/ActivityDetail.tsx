@@ -38,7 +38,7 @@ export default function ActivityDetail() {
   const [savingPerson, setSavingPerson] = useState(false);
 
   const [issueOpen, setIssueOpen] = useState(false);
-  const [issueForm, setIssueForm] = useState({ template_id: '', person_ids: [] as string[] });
+  const [issueForm, setIssueForm] = useState({ template_id: '', person_ids: [] as string[], letter_numbers: {} as Record<string, string> });
   const [issuing, setIssuing] = useState(false);
 
   const load = async () => {
@@ -162,6 +162,10 @@ export default function ActivityDetail() {
       toast('حداقل یک فرد را انتخاب کنید', 'error');
       return;
     }
+    if (issueForm.person_ids.some((pid) => !issueForm.letter_numbers[pid]?.trim())) {
+      toast('برای هر فرد انتخاب‌شده شمارهٔ نامه را وارد کنید', 'error');
+      return;
+    }
     setIssuing(true);
     try {
       let issued = 0;
@@ -184,6 +188,7 @@ export default function ActivityDetail() {
           activity_id: activity.id,
           member_id: person.member_id,
           person_name: person.person_name,
+          letter_number: issueForm.letter_numbers[pid].trim(),
           template_id: template.id,
           recipient_type: person.person_type,
           role: RECIPIENT_TYPE_LABELS[person.person_type],
@@ -196,7 +201,7 @@ export default function ActivityDetail() {
         ? `${toFaDigits(issued)} گواهی صادر شد؛ ${toFaDigits(skipped)} گواهی قبلاً برای همین فرد صادر شده بود`
         : `${toFaDigits(issued)} گواهی صادر شد`);
       setIssueOpen(false);
-      setIssueForm({ template_id: '', person_ids: [] });
+      setIssueForm({ template_id: '', person_ids: [], letter_numbers: {} });
       load();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در صدور گواهی', 'error');
@@ -329,6 +334,26 @@ export default function ActivityDetail() {
               ))}
             </Select>
           </Field>
+          {issueForm.person_ids.length > 0 && (
+            <Field label="شمارهٔ نامه برای هر فرد انتخاب‌شده *">
+              <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
+                {people.filter((p) => issueForm.person_ids.includes(p.id)).map((p) => (
+                  <div key={p.id} className="grid gap-2 sm:grid-cols-[1fr_180px] sm:items-center">
+                    <span className="text-sm font-medium text-slate-700">{p.person_name}</span>
+                    <Input
+                      dir="ltr"
+                      value={issueForm.letter_numbers[p.id] ?? ''}
+                      onChange={(e) => setIssueForm({
+                        ...issueForm,
+                        letter_numbers: { ...issueForm.letter_numbers, [p.id]: e.target.value },
+                      })}
+                      placeholder="مثال: 49055"
+                    />
+                  </div>
+                ))}
+              </div>
+            </Field>
+          )}
           <Field label="افراد (انتخاب چندتایی)">
             <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
               {people.filter((p) => p.attended).map((p) => (

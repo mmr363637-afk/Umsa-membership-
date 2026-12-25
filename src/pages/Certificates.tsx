@@ -11,6 +11,7 @@ import {
 } from '../lib/certificate';
 import { useAuthStore } from '../store/authStore';
 import { canManageCertificate } from '../lib/permissions';
+import { getSecretarySignatureDataUrl } from '../lib/branding';
 
 export default function Certificates() {
   const { profile } = useAuthStore();
@@ -24,7 +25,7 @@ export default function Certificates() {
   const [voidTarget, setVoidTarget] = useState<Certificate | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Certificate | null>(null);
   const [editTarget, setEditTarget] = useState<Certificate | null>(null);
-  const [editForm, setEditForm] = useState({ person_name: '', template_id: '', recipient_type: 'participant' as RecipientType, role: '', issue_date: '', status: 'issued' as 'issued' | 'void' });
+  const [editForm, setEditForm] = useState({ person_name: '', letter_number: '', template_id: '', recipient_type: 'participant' as RecipientType, role: '', issue_date: '', status: 'issued' as 'issued' | 'void' });
   const [typeFilter, setTypeFilter] = useState('');
   const directoryRef = useRef<{ members: Member[]; committees: Committee[]; activities: Activity[] } | null>(null);
 
@@ -71,6 +72,7 @@ export default function Certificates() {
     const act = acts.find((a) => a.id === cert.activity_id);
     const committee = committees.find((c) => c.id === act?.committee_id);
     const parts = cert.person_name.split(' ');
+    const secretarySignature = await getSecretarySignatureDataUrl();
     return {
       first_name: member?.first_name ?? parts[0] ?? '',
       last_name: member?.last_name ?? parts.slice(1).join(' ') ?? '',
@@ -83,7 +85,9 @@ export default function Certificates() {
       committee: committee?.name ?? '',
       location: act?.location ?? '',
       code: cert.code,
+      letter_number: cert.letter_number ?? '',
       membership_number: member?.membership_number ?? '',
+      ...(secretarySignature ? { secretary_signature: secretarySignature } : {}),
     };
   };
 
@@ -166,6 +170,7 @@ export default function Certificates() {
     setEditTarget(cert);
     setEditForm({
       person_name: cert.person_name,
+      letter_number: cert.letter_number ?? '',
       template_id: cert.template_id ?? templates[0]?.id ?? '',
       recipient_type: cert.recipient_type,
       role: cert.role,
@@ -180,11 +185,16 @@ export default function Certificates() {
       toast('نام گیرنده و قالب گواهی را وارد کنید', 'error');
       return;
     }
+    if (!editForm.letter_number.trim()) {
+      toast('شمارهٔ نامه گواهی را وارد کنید', 'error');
+      return;
+    }
     setBusy(editTarget.id);
     try {
       // The verification code is deliberately preserved on edit/reissue.
       await updateCertificate(editTarget.id, {
         person_name: editForm.person_name.trim(),
+        letter_number: editForm.letter_number.trim(),
         template_id: editForm.template_id,
         recipient_type: editForm.recipient_type,
         role: editForm.role.trim() || RECIPIENT_TYPE_LABELS[editForm.recipient_type],
@@ -280,6 +290,7 @@ export default function Certificates() {
                   <th className="px-4 py-3 font-medium">برنامه</th>
                   <th className="px-4 py-3 font-medium">نوع</th>
                   <th className="px-4 py-3 font-medium">کد اعتبارسنجی</th>
+                  <th className="px-4 py-3 font-medium">شمارهٔ نامه</th>
                   <th className="px-4 py-3 font-medium">تاریخ صدور</th>
                   <th className="px-4 py-3 font-medium">وضعیت</th>
                   <th className="px-4 py-3 font-medium">عملیات</th>
@@ -295,6 +306,7 @@ export default function Certificates() {
                     <td className="px-4 py-3 text-slate-600">{c.activity_id ? activities.get(c.activity_id) ?? '—' : '—'}</td>
                     <td className="px-4 py-3 text-slate-600">{RECIPIENT_TYPE_LABELS[c.recipient_type]}</td>
                     <td className="px-4 py-3 font-mono text-xs text-umsa-tealDark" dir="ltr">{c.code}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-600" dir="ltr">{c.letter_number || '—'}</td>
                     <td className="px-4 py-3 text-slate-600">{toJalali(c.issue_date)}</td>
                     <td className="px-4 py-3">
                       <Badge color={c.status === 'issued' ? '#059669' : '#dc2626'}>
@@ -335,6 +347,9 @@ export default function Certificates() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="نام گیرنده *">
             <Input value={editForm.person_name} onChange={(e) => setEditForm({ ...editForm, person_name: e.target.value })} />
+          </Field>
+          <Field label="شمارهٔ نامه *">
+            <Input dir="ltr" value={editForm.letter_number} onChange={(e) => setEditForm({ ...editForm, letter_number: e.target.value })} placeholder="مثال: 49055" />
           </Field>
           <Field label="نوع گیرنده">
             <Select value={editForm.recipient_type} onChange={(e) => {

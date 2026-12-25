@@ -35,6 +35,15 @@ create table if not exists public.umsa_members (
 );
 create unique index if not exists umsa_members_membership_number_key on public.umsa_members (membership_number) where membership_number <> '';
 create unique index if not exists umsa_members_student_number_key on public.umsa_members (student_number) where student_number <> '';
+-- Student numbers are compared after normalizing Persian/Arabic digits and
+-- removing spaces/hyphens. This prevents logical duplicates across input
+-- formats while leaving all unrelated tables untouched.
+create unique index if not exists umsa_members_student_number_normalized_key on public.umsa_members (
+  regexp_replace(
+    translate(student_number, '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789'),
+    '[[:space:]-]', '', 'g'
+  )
+) where student_number <> '';
 create index if not exists umsa_members_committee_idx on public.umsa_members (committee_id);
 
 create table if not exists public.umsa_activities (
@@ -80,6 +89,7 @@ create table if not exists public.umsa_certificate_templates (
 create table if not exists public.umsa_certificates (
   id uuid primary key,
   code text not null unique,
+  letter_number text not null default '',
   activity_id uuid references public.umsa_activities(id) on delete cascade,
   member_id uuid references public.umsa_members(id) on delete set null,
   person_name text not null,
@@ -93,6 +103,14 @@ create table if not exists public.umsa_certificates (
 );
 create index if not exists umsa_certificates_activity_idx on public.umsa_certificates (activity_id);
 create index if not exists umsa_certificates_member_idx on public.umsa_certificates (member_id);
+
+-- Private certificate branding. The signature bytea is deliberately not
+-- exposed through a table grant; the RPC below checks the caller's UMSA role.
+create table if not exists public.umsa_certificate_branding (
+  id boolean primary key default true check (id),
+  secretary_signature bytea,
+  updated_at timestamptz not null default now()
+);
 
 create table if not exists public.umsa_member_records (
   id uuid primary key,
@@ -175,18 +193,51 @@ $$;
 -- signup is always member-only; bootstrap super admin is explicit SQL.
 create or replace function public.umsa_handle_new_user()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_member_id uuid;
+  v_student_number text;
+  v_full_name text;
+  v_first_name text;
+  v_last_name text;
 begin
   if coalesce(new.raw_user_meta_data ->> 'app', '') <> 'umsa' then
     return new;
   end if;
+
+  v_full_name := trim(coalesce(new.raw_user_meta_data ->> 'full_name', ''));
+  v_first_name := split_part(v_full_name, ' ', 1);
+  v_last_name := trim(substr(v_full_name, length(v_first_name) + 1));
+  v_student_number := regexp_replace(
+    translate(
+      coalesce(new.raw_user_meta_data ->> 'student_number', ''),
+      '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩',
+      '01234567890123456789'
+    ),
+    '[[:space:]-]', '', 'g'
+  );
+
+  -- The registration UI requires a student number. Keeping this optional in
+  -- the trigger preserves compatibility with admin-created users and older
+  -- clients, while always creating a new member rather than linking an
+  -- arbitrary existing member supplied by the browser.
+  if v_student_number <> '' then
+    insert into public.umsa_members (
+      id, first_name, last_name, student_number, email
+    ) values (
+      gen_random_uuid(), v_first_name, v_last_name, v_student_number,
+      coalesce(new.email, '')
+    ) returning id into v_member_id;
+  end if;
+
   -- Public signup can never grant an administrative role. The initial
   -- super admin is provisioned explicitly by the association in SQL.
-  insert into public.umsa_profiles (id, email, full_name, role)
+  insert into public.umsa_profiles (id, email, full_name, role, member_id)
   values (
     new.id,
     coalesce(new.email, ''),
-    coalesce(new.raw_user_meta_data ->> 'full_name', ''),
-    'member'
+    v_full_name,
+    'member',
+    v_member_id
   )
   on conflict (id) do nothing;
   return new;
@@ -205,6 +256,7 @@ alter table public.umsa_activities enable row level security;
 alter table public.umsa_activity_people enable row level security;
 alter table public.umsa_certificate_templates enable row level security;
 alter table public.umsa_certificates enable row level security;
+alter table public.umsa_certificate_branding enable row level security;
 alter table public.umsa_member_records enable row level security;
 alter table public.umsa_membership_cards enable row level security;
 alter table public.umsa_profiles enable row level security;
@@ -389,6 +441,17 @@ create policy umsa_profiles_select on public.umsa_profiles for select to authent
 drop policy if exists umsa_profiles_update on public.umsa_profiles;
 create policy umsa_profiles_update on public.umsa_profiles for update to authenticated using (public.umsa_has_role(array['super_admin'])) with check (public.umsa_has_role(array['super_admin']));
 
+-- Private branding is available only to active UMSA roles that can view
+-- certificates. The table itself has no direct grant to anon/authenticated.
+create or replace function public.umsa_certificate_signature()
+returns text language sql stable security definer set search_path = public, pg_temp as $$
+  select case
+    when public.umsa_has_role(array['super_admin', 'secretary', 'committee_head', 'pr', 'member'])
+    then (select encode(secretary_signature, 'base64')
+          from public.umsa_certificate_branding where id = true)
+  end;
+$$;
+
 -- Public verification functions expose only the fields needed by the public
 -- pages. They do not grant anonymous access to the underlying tables.
 create or replace function public.umsa_verify_certificate(p_code text)
@@ -426,6 +489,7 @@ revoke all on public.umsa_committees, public.umsa_members, public.umsa_activitie
   public.umsa_activity_people, public.umsa_certificate_templates,
   public.umsa_certificates, public.umsa_member_records,
   public.umsa_membership_cards, public.umsa_profiles from anon;
+revoke all on public.umsa_certificate_branding from anon, authenticated;
 grant select, insert, update, delete on public.umsa_committees, public.umsa_members,
   public.umsa_activities, public.umsa_activity_people,
   public.umsa_certificate_templates, public.umsa_certificates,
@@ -455,6 +519,8 @@ grant execute on function public.umsa_member_committee(uuid) to authenticated;
 -- SECURITY DEFINER trigger owner-only rather than granting PUBLIC execute.
 revoke all on function public.umsa_handle_new_user() from public, anon, authenticated, service_role;
 
+revoke all on function public.umsa_certificate_signature() from public, anon;
+grant execute on function public.umsa_certificate_signature() to authenticated;
 revoke all on function public.umsa_verify_certificate(text) from public;
 revoke all on function public.umsa_verify_membership(text) from public;
 grant execute on function public.umsa_verify_certificate(text) to anon, authenticated;

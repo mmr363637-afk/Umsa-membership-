@@ -54,7 +54,7 @@ export default function Layout() {
       {/* Mobile top bar */}
       <div className="flex items-center justify-between bg-white px-4 py-3 shadow-sm lg:hidden">
         <div className="flex items-center gap-2">
-          <img src={assetUrl('/logos/umsa.png')} alt="UMSA" className="h-9 w-9 object-contain" />
+          <img src={assetUrl('/logos/umsa-horizontal.png')} alt="UMSA" className="h-9 w-auto max-w-36 object-contain" />
           <div>
             <div className="text-sm font-black text-umsa-navy">UMSA</div>
             <div className="text-[11px] text-slate-500">سامانه مدیریت انجمن</div>
@@ -74,7 +74,7 @@ export default function Layout() {
           )}
         >
           <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-5">
-            <img src={assetUrl('/logos/umsa.png')} alt="UMSA" className="h-12 w-12 object-contain" />
+            <img src={assetUrl('/logos/umsa-horizontal.png')} alt="UMSA" className="h-12 w-auto max-w-40 object-contain" />
             <div>
               <div className="text-base font-black text-umsa-navy">UMSA</div>
               <div className="text-xs leading-5 text-slate-500">انجمن علمی دانشجویان پزشکی ارومیه</div>
