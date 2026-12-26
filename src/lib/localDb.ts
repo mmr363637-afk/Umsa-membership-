@@ -64,6 +64,15 @@ const LEGACY_COMMITTEE_LABELS: Record<string, string> = {
   SCOR: 'سلامت جنسی و باروری',
 };
 
+// Some browsers already have the corrected Persian label but retained the
+// old English description. Recognize both legacy forms so the English name is
+// corrected too, without touching custom committee rows.
+const LEGACY_COMMITTEE_DESCRIPTIONS: Record<string, string> = {
+  SCORA: 'کمیته حقوق بشر و صلح (Standing Committee on Human Rights and Peace)',
+  SCORP: 'کمیته پژوهش (Standing Committee on Research Exchange)',
+  SCOR: 'کمیته سلامت جنسی و باروری (Standing Committee on Sexual and Reproductive Health)',
+};
+
 /** Upgrade only the known built-in labels; custom committee names stay intact. */
 function upgradeLegacyCommitteeNames(state: DbState): DbState {
   if (!Array.isArray(state.committees)) return state;
@@ -71,7 +80,9 @@ function upgradeLegacyCommitteeNames(state: DbState): DbState {
   let changed = false;
   const committees = state.committees.map((committee) => {
     const current = canonical.get(committee.name);
-    if (!current || committee.name_fa !== LEGACY_COMMITTEE_LABELS[committee.name]) return committee;
+    const hasLegacyLabel = committee.name_fa === LEGACY_COMMITTEE_LABELS[committee.name];
+    const hasLegacyDescription = committee.description === LEGACY_COMMITTEE_DESCRIPTIONS[committee.name];
+    if (!current || (!hasLegacyLabel && !hasLegacyDescription)) return committee;
     changed = true;
     return { ...committee, name_fa: current.name_fa, description: current.description };
   });

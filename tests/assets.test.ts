@@ -35,6 +35,9 @@ describe('official committee artwork', () => {
     expect(byCode('SCORA')?.name_fa).toBe('سلامت جنسی');
     expect(byCode('SCORP')?.name_fa).toBe('صلح');
     expect(byCode('SCOR')?.name_fa).toBe('پژوهش');
+    expect(byCode('SCORA')?.description).toContain('Standing Committee on Sexual and Reproductive Health');
+    expect(byCode('SCORP')?.description).toContain('Standing Committee on Human Rights and Peace');
+    expect(byCode('SCOR')?.description).toContain('Standing Committee on Research Exchange');
     expect(committeeBrand('SCORA').subtitle).toBe('Sexual & reproductive health');
     expect(committeeBrand('SCORP').subtitle).toBe('Human rights & peace');
     expect(committeeBrand('SCOR').subtitle).toBe('Research exchange');
