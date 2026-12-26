@@ -40,6 +40,9 @@ export interface Member {
   id: string;
   first_name: string;
   last_name: string;
+  /** Latin names used on English certificates and membership cards. */
+  first_name_en?: string;
+  last_name_en?: string;
   student_number: string;
   membership_number: string;
   entry_year: string;
@@ -129,6 +132,14 @@ export interface EvaluationTop10Entry {
   member_name: string;
   total_score: number;
   rank: number;
+  /** Number of activities contributing to an all-time score. */
+  activity_count?: number;
+}
+
+export interface EvaluationActivityTotal {
+  activity_id: string;
+  activity_title: string;
+  total_score: number;
 }
 
 export interface ActivityEvaluation {
@@ -142,6 +153,12 @@ export interface ActivityEvaluation {
   own_total: number;
   own_rank: number | null;
   max_total: number;
+  /** All-time aggregate leaderboard across every activity. */
+  overall_top10: EvaluationTop10Entry[];
+  own_all_time_total: number;
+  own_all_time_rank: number | null;
+  /** The signed-in member's score in each activity, newest activity first. */
+  own_activity_totals: EvaluationActivityTotal[];
 }
 
 export interface EvaluationScoreInput {
@@ -200,6 +217,8 @@ export interface Certificate {
   activity_id: string | null;
   member_id: string | null;
   person_name: string;
+  /** Optional Latin snapshot used by English certificate templates. */
+  person_name_en?: string;
   template_id: string | null;
   recipient_type: RecipientType;
   role: string;
@@ -222,6 +241,8 @@ export interface MemberRecord {
 export interface MembershipCard {
   id: string;
   member_id: string;
+  /** Section-specific card; null denotes a legacy all-section card. */
+  committee_id?: string | null;
   code: string;
   expiry_date: string;
   issued_at: string;
@@ -233,6 +254,8 @@ export type CardRequestStatus = 'pending' | 'approved' | 'rejected';
 export interface CardRequest {
   id: string;
   member_id: string;
+  /** Section requested by the member; null is the legacy general request. */
+  committee_id?: string | null;
   status: CardRequestStatus;
   note: string;
   reviewed_by: string | null;
@@ -303,7 +326,7 @@ export interface DbState {
 
 export type SelfMemberPatch = Partial<Pick<
   Member,
-  'first_name' | 'last_name' | 'student_number' | 'entry_year' | 'phone' | 'email' | 'avatar_url' | 'bio'
+  'first_name' | 'last_name' | 'first_name_en' | 'last_name_en' | 'student_number' | 'entry_year' | 'phone' | 'email' | 'avatar_url' | 'bio'
 >>;
 
 export type NewMember = Omit<Member, 'id' | 'created_at' | 'updated_at'>;
@@ -322,6 +345,9 @@ export const CERTIFICATE_VARIABLES = [
   { key: 'first_name', label: 'نام' },
   { key: 'last_name', label: 'نام خانوادگی' },
   { key: 'full_name', label: 'نام کامل' },
+  { key: 'first_name_en', label: 'نام انگلیسی' },
+  { key: 'last_name_en', label: 'نام خانوادگی انگلیسی' },
+  { key: 'full_name_en', label: 'نام کامل انگلیسی (گواهی)' },
   { key: 'activity_title', label: 'عنوان برنامه' },
   { key: 'date', label: 'تاریخ برگزاری' },
   { key: 'issue_date', label: 'تاریخ صدور' },

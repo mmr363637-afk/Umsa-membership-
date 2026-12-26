@@ -92,6 +92,16 @@ function normalizeStudentNumber(value: string): string {
   return toEnDigits(value).replace(/[\s-]/g, '');
 }
 
+function splitName(value: string): [string, string] {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const first = parts.shift() ?? '';
+  return [first, parts.join(' ')];
+}
+
+function hasPersianText(value: string): boolean {
+  return /[\u0600-\u06FF]/.test(value);
+}
+
 async function completeSignIn(
   sb: NonNullable<ReturnType<typeof getSupabase>>,
   userId: string,
@@ -202,13 +212,17 @@ export async function signUp(
   password: string,
   fullName: string,
   studentNumber: string,
+  englishFullName = '',
 ): Promise<SessionUser> {
   const normalizedEmail = email.trim().toLowerCase();
   const normalizedFullName = fullName.trim();
   const normalizedStudentNumber = normalizeStudentNumber(studentNumber);
+  const normalizedEnglishFullName = englishFullName.trim()
+    || (!hasPersianText(normalizedFullName) ? normalizedFullName : '');
   if (!normalizedEmail || !normalizedFullName || !normalizedStudentNumber) {
     throw new Error('نام، ایمیل و شماره دانشجویی را تکمیل کنید.');
   }
+  const [englishFirstName, englishLastName] = splitName(normalizedEnglishFullName);
 
   const sb = getSupabase();
   if (sb) {
@@ -218,6 +232,9 @@ export async function signUp(
       options: {
         data: {
           full_name: normalizedFullName,
+          full_name_en: normalizedEnglishFullName,
+          first_name_en: englishFirstName,
+          last_name_en: englishLastName,
           app: 'umsa',
           student_number: normalizedStudentNumber,
         },
@@ -248,13 +265,13 @@ export async function signUp(
 
   const isFirst = state.profiles.length === 0;
   const now = new Date().toISOString();
-  const nameParts = normalizedFullName.split(/\s+/);
-  const firstName = nameParts.shift() ?? '';
-  const lastName = nameParts.join(' ');
+  const [firstName, lastName] = splitName(normalizedFullName);
   const member: Member = {
     id: uid(),
     first_name: firstName,
     last_name: lastName,
+    first_name_en: englishFirstName,
+    last_name_en: englishLastName,
     student_number: normalizedStudentNumber,
     membership_number: '',
     entry_year: '',
@@ -406,12 +423,35 @@ async function ensureBaseData(): Promise<void> {
 
 // ─── Generic state access ────────────────────────────────────────────────────
 
+/** Mirror the card RLS scope for offline mode, including section cards. */
+function localCardVisibleToProfile(state: DbState, profile: Profile, card: MembershipCard): boolean {
+  if (profile.role === 'super_admin' || profile.role === 'secretary' || profile.role === 'pr') return true;
+  if (profile.member_id === card.member_id) return true;
+  if (profile.role !== 'committee_head') return false;
+  const member = state.members.find((item) => item.id === card.member_id);
+  if (!member || !sharesProfileCommittee(profile, member)) return false;
+  if (card.committee_id) return committeeIdsOf(profile).includes(card.committee_id);
+  return true;
+}
+
+function localCardRequestVisibleToProfile(state: DbState, profile: Profile, request: CardRequest): boolean {
+  if (profile.role === 'super_admin' || profile.role === 'secretary' || profile.role === 'pr') return true;
+  if (profile.member_id === request.member_id) return true;
+  if (profile.role !== 'committee_head') return false;
+  const member = state.members.find((item) => item.id === request.member_id);
+  if (!member || !sharesProfileCommittee(profile, member)) return false;
+  if (request.committee_id) return committeeIdsOf(profile).includes(request.committee_id);
+  return true;
+}
+
 export async function getAllState(): Promise<DbState> {
   const sb = getSupabase();
   if (!sb) {
     const state = loadLocalState();
     const session = await getSession();
-    if (!session) return { ...state, evaluation_criteria: [], evaluation_scores: [] };
+    if (!session) {
+      return { ...state, cards: [], card_requests: [], evaluation_criteria: [], evaluation_scores: [] };
+    }
     const { profile } = session;
     if (profile.role === 'super_admin' || profile.role === 'secretary') return state;
     const activityById = new Map(state.activities.map((activity) => [activity.id, activity]));
@@ -421,6 +461,8 @@ export async function getAllState(): Promise<DbState> {
     };
     return {
       ...state,
+      cards: state.cards.filter((card) => localCardVisibleToProfile(state, profile, card)),
+      card_requests: state.card_requests.filter((request) => localCardRequestVisibleToProfile(state, profile, request)),
       evaluation_criteria: state.evaluation_criteria.filter((criterion) =>
         canManageActivityEvaluation(criterion.activity_id)),
       evaluation_scores: state.evaluation_scores.filter((score) => {
@@ -511,6 +553,7 @@ export async function updateCommittee(id: string, patch: Partial<Committee>): Pr
 export async function deleteCommittee(id: string): Promise<void> {
   const sb = getSupabase();
   if (!sb) {
+    const reviewedAt = new Date().toISOString();
     updateLocalState((s) => {
       s.committees = s.committees.filter((x) => x.id !== id);
       s.members.forEach((m) => {
@@ -518,6 +561,19 @@ export async function deleteCommittee(id: string): Promise<void> {
         if (m.committee_id === id) m.committee_id = m.committee_ids[0] ?? null;
       });
       s.activities.forEach((a) => { if (a.committee_id === id) a.committee_id = null; });
+      s.cards.forEach((card) => {
+        if (card.committee_id !== id) return;
+        if (card.status === 'active') card.status = 'revoked';
+        card.committee_id = null;
+      });
+      s.card_requests.forEach((request) => {
+        if (request.committee_id !== id) return;
+        if (request.status === 'pending') {
+          request.status = 'rejected';
+          request.reviewed_at = reviewedAt;
+        }
+        request.committee_id = null;
+      });
       s.profiles.forEach((p) => {
         p.committee_ids = (p.committee_ids ?? committeeIdsOf(p)).filter((committeeId) => committeeId !== id);
         if (p.committee_id === id) p.committee_id = p.committee_ids[0] ?? null;
@@ -666,7 +722,7 @@ export async function updateMember(id: string, patch: Partial<Member>): Promise<
 }
 
 const SELF_MEMBER_FIELDS = [
-  'first_name', 'last_name', 'student_number', 'entry_year',
+  'first_name', 'last_name', 'first_name_en', 'last_name_en', 'student_number', 'entry_year',
   'phone', 'email', 'avatar_url', 'bio',
 ] as const;
 
@@ -925,6 +981,70 @@ function fullMemberName(member: Member): string {
   return `${member.first_name} ${member.last_name}`.trim();
 }
 
+function localEvaluationAttendeeIds(state: DbState, activityId: string): Set<string> {
+  return new Set(
+    state.activity_people
+      .filter((person) => person.activity_id === activityId && person.attended && Boolean(person.member_id))
+      .map((person) => person.member_id as string),
+  );
+}
+
+/** Build the all-time aggregate view without exposing other members' cells. */
+function localEvaluationOverview(state: DbState, profile: Profile): Pick<
+  ActivityEvaluation,
+  'overall_top10' | 'own_all_time_total' | 'own_all_time_rank' | 'own_activity_totals'
+> {
+  const activityById = new Map(state.activities.map((activity) => [activity.id, activity]));
+
+  // This is an aggregate leaderboard, not a cell-level score feed. Build it
+  // from the complete history even for a member who cannot edit or read other
+  // members' individual score rows. Inactive members retain their career total.
+  const totals = new Map<string, { member: Member; total: number; activities: Set<string> }>();
+  for (const score of state.evaluation_scores) {
+    const member = state.members.find((item) => item.id === score.member_id);
+    if (!member) continue;
+    const current = totals.get(member.id) ?? { member, total: 0, activities: new Set<string>() };
+    current.total += Number(score.score || 0);
+    current.activities.add(score.activity_id);
+    totals.set(member.id, current);
+  }
+  const ranked = [...totals.values()].sort((a, b) => b.total - a.total
+    || a.member.first_name.localeCompare(b.member.first_name, 'fa')
+    || a.member.last_name.localeCompare(b.member.last_name, 'fa')
+    || a.member.id.localeCompare(b.member.id));
+  const overallTop10 = ranked.slice(0, 10).map(({ member, total, activities }, index) => ({
+    member_id: member.id,
+    member_name: fullMemberName(member),
+    total_score: total,
+    rank: index + 1,
+    activity_count: activities.size,
+  }));
+
+  const ownScores = state.evaluation_scores.filter((score) => score.member_id === profile.member_id);
+  const ownTotals = new Map<string, number>();
+  for (const score of ownScores) {
+    ownTotals.set(score.activity_id, (ownTotals.get(score.activity_id) ?? 0) + Number(score.score || 0));
+  }
+  const ownActivityTotals = [...ownTotals.entries()].map(([activityId, total]) => {
+    const activity = activityById.get(activityId);
+    return {
+      activity_id: activityId,
+      activity_title: activity?.title ?? 'برنامه حذف‌شده',
+      total_score: total,
+      date: activity?.date ?? '',
+    };
+  }).sort((a, b) => b.date.localeCompare(a.date) || a.activity_title.localeCompare(b.activity_title, 'fa'))
+    .map(({ activity_id, activity_title, total_score }) => ({ activity_id, activity_title, total_score }));
+  const ownRank = ranked.findIndex((entry) => entry.member.id === profile.member_id);
+
+  return {
+    overall_top10: overallTop10,
+    own_all_time_total: ownScores.reduce((sum, score) => sum + Number(score.score || 0), 0),
+    own_all_time_rank: ownRank >= 0 ? ownRank + 1 : null,
+    own_activity_totals: ownActivityTotals,
+  };
+}
+
 function normalizeActivityEvaluation(data: ActivityEvaluation): ActivityEvaluation {
   return {
     ...data,
@@ -942,6 +1062,18 @@ function normalizeActivityEvaluation(data: ActivityEvaluation): ActivityEvaluati
     own_total: Number(data.own_total ?? 0),
     own_rank: data.own_rank == null ? null : Number(data.own_rank),
     max_total: Number(data.max_total ?? 0),
+    overall_top10: (data.overall_top10 ?? []).map((entry) => ({
+      ...entry,
+      total_score: Number(entry.total_score),
+      rank: Number(entry.rank),
+      activity_count: entry.activity_count == null ? undefined : Number(entry.activity_count),
+    })),
+    own_all_time_total: Number(data.own_all_time_total ?? 0),
+    own_all_time_rank: data.own_all_time_rank == null ? null : Number(data.own_all_time_rank),
+    own_activity_totals: (data.own_activity_totals ?? []).map((entry) => ({
+      ...entry,
+      total_score: Number(entry.total_score),
+    })),
   };
 }
 
@@ -963,18 +1095,20 @@ export async function getActivityEvaluation(activityId: string): Promise<Activit
   }
   const canManage = canManageEvaluation(profile, activity);
   const activeMembers = state.members.filter((member) => member.is_active);
-  const eligibleMembers = activeMembers.filter((member) =>
+  const attendeeIds = localEvaluationAttendeeIds(state, activityId);
+  const attendeeMembers = activeMembers.filter((member) => attendeeIds.has(member.id));
+  // Only linked, attended people are candidates in the scoring matrix. Other
+  // association members must not be added merely because they are active.
+  const eligibleMembers = attendeeMembers.filter((member) =>
     profile.role !== 'committee_head' || localEvaluationMemberInScope(profile, activity, member, state));
-  const visibleMembers = profile.role === 'super_admin' || profile.role === 'secretary'
-    ? activeMembers
-    : profile.role === 'committee_head'
-      ? eligibleMembers
-      : [];
+  const visibleMembers = canManage ? eligibleMembers : [];
   const visibleScores = state.evaluation_scores.filter((score) => {
     if (score.activity_id !== activityId) return false;
     if (score.member_id === profile.member_id) return true;
     const member = state.members.find((item) => item.id === score.member_id);
-    return canManage && Boolean(member && localEvaluationMemberInScope(profile, activity, member, state));
+    return canManage && Boolean(
+      member && attendeeIds.has(score.member_id) && localEvaluationMemberInScope(profile, activity, member, state),
+    );
   }).map((score) => ({
     ...score,
     member_name: fullMemberName(state.members.find((member) => member.id === score.member_id) ?? {
@@ -982,13 +1116,17 @@ export async function getActivityEvaluation(activityId: string): Promise<Activit
     } as Member),
   }));
 
+  // The activity matrix and its Top 10 contain only linked people currently
+  // marked as attended. Career totals below intentionally use all history.
+  const rankingMembers = attendeeMembers.filter((member) =>
+    profile.role !== 'committee_head' || localEvaluationMemberInScope(profile, activity, member, state));
   const totals = new Map<string, number>();
   for (const score of state.evaluation_scores) {
-    if (score.activity_id === activityId && eligibleMembers.some((member) => member.id === score.member_id)) {
+    if (score.activity_id === activityId && rankingMembers.some((member) => member.id === score.member_id)) {
       totals.set(score.member_id, (totals.get(score.member_id) ?? 0) + Number(score.score || 0));
     }
   }
-  const ranked = eligibleMembers
+  const ranked = rankingMembers
     .filter((member) => totals.has(member.id))
     .map((member) => ({
       member,
@@ -1024,6 +1162,7 @@ export async function getActivityEvaluation(activityId: string): Promise<Activit
       ? ranked.findIndex((entry) => entry.member.id === profile.member_id) + 1
       : null,
     max_total: criteria.reduce((sum, criterion) => sum + Number(criterion.max_score), 0),
+    ...localEvaluationOverview(state, profile),
   };
 }
 
@@ -1134,7 +1273,14 @@ export async function saveEvaluationScores(
     if (note.length > 2000) throw new Error('توضیح امتیاز زیاد است.');
     const existing = nextState.evaluation_scores.find((score) =>
       score.activity_id === activityId && score.criterion_id === criterion.id && score.member_id === member.id);
-    if (input.score == null || (input.score as unknown) === '') {
+    const rawScore = input.score as unknown;
+    const clearsScore = rawScore == null || (typeof rawScore === 'string' && rawScore.trim() === '');
+    const isAttendee = state.activity_people.some((person) =>
+      person.activity_id === activityId && person.member_id === member.id && person.attended);
+    if (!isAttendee && !(clearsScore && existing)) {
+      throw new Error('امتیاز فقط برای افراد حاضر در این برنامه قابل ثبت است.');
+    }
+    if (clearsScore) {
       if (existing) nextState.evaluation_scores = nextState.evaluation_scores.filter((score) => score.id !== existing.id);
       continue;
     }
@@ -1272,8 +1418,18 @@ export async function verifyCertificatePublic(code: string): Promise<PublicCerti
 
 export async function issueCertificate(input: Omit<NewCertificate, 'code' | 'status'>): Promise<Certificate> {
   const sb = getSupabase();
+  let personNameEn = input.person_name_en?.trim() ?? '';
+  if (!personNameEn && input.member_id) {
+    const member = await getMember(input.member_id);
+    personNameEn = [member?.first_name_en, member?.last_name_en]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .join(' ')
+      .trim();
+  }
+  if (!personNameEn && !hasPersianText(input.person_name)) personNameEn = input.person_name.trim();
   const row: Certificate = {
     ...input,
+    person_name_en: personNameEn,
     id: uid(),
     code: await uniqueVerificationCode('certificates'),
     status: 'issued',
@@ -1356,7 +1512,12 @@ export async function deleteRecord(id: string): Promise<void> {
 
 export async function listCards(): Promise<MembershipCard[]> {
   const sb = getSupabase();
-  if (!sb) return loadLocalState().cards;
+  if (!sb) {
+    const state = loadLocalState();
+    const session = await getSession();
+    if (!session) return [];
+    return state.cards.filter((card) => localCardVisibleToProfile(state, session.profile, card));
+  }
   const { data, error } = await sb.from(umsaTable('membership_cards')).select('*').order('issued_at', { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as MembershipCard[];
@@ -1364,24 +1525,39 @@ export async function listCards(): Promise<MembershipCard[]> {
 
 export async function getCardByCode(code: string): Promise<MembershipCard | null> {
   const sb = getSupabase();
-  if (!sb) return loadLocalState().cards.find((c) => c.code === code) ?? null;
+  if (!sb) {
+    // This is an internal lookup, not the public QR verification API. Keep the
+    // same anonymous/RLS scope as listCards rather than exposing every card.
+    const cards = await listCards();
+    return cards.find((card) => card.code === code) ?? null;
+  }
   const { data } = await sb.from(umsaTable('membership_cards')).select('*').eq('code', code).single();
   return (data as MembershipCard) ?? null;
 }
 
-export async function getMemberCard(memberId: string): Promise<MembershipCard | null> {
+export async function getMemberCard(
+  memberId: string,
+  committeeId?: string | null,
+): Promise<MembershipCard | null> {
   const sb = getSupabase();
+  const hasSectionFilter = committeeId !== undefined;
+  const sectionId = hasSectionFilter ? committeeId?.trim() || null : undefined;
   if (!sb) {
-    const cards = loadLocalState().cards.filter((c) => c.member_id === memberId);
+    const cards = (await listCards()).filter((card) => card.member_id === memberId
+      && (!hasSectionFilter || (card.committee_id ?? null) === sectionId));
     return cards[cards.length - 1] ?? null;
   }
-  const { data } = await sb
+  let query = sb
     .from(umsaTable('membership_cards'))
     .select('*')
     .eq('member_id', memberId)
-    .order('issued_at', { ascending: false })
-    .limit(1)
-    .single();
+    .order('issued_at', { ascending: false });
+  if (hasSectionFilter) {
+    query = sectionId === null
+      ? query.is('committee_id', null)
+      : query.eq('committee_id', sectionId);
+  }
+  const { data } = await query.limit(1).maybeSingle();
   return (data as MembershipCard) ?? null;
 }
 
@@ -1398,11 +1574,17 @@ export async function verifyMembershipPublic(code: string): Promise<PublicMember
   if (!card) return null;
   const member = state.members.find((m) => m.id === card.member_id);
   if (!member) return null;
-  const committees = committeeIdsOf(member)
+  const memberCommittees = committeeIdsOf(member)
     .map((committeeId) => state.committees.find((committee) => committee.id === committeeId))
-    .filter((committee) => Boolean(committee));
+    .filter((committee): committee is Committee => Boolean(committee));
+  const cardCommittee = card.committee_id
+    ? state.committees.find((committee) => committee.id === card.committee_id)
+    : undefined;
+  const committees = card.committee_id
+    ? (cardCommittee ? [cardCommittee] : [])
+    : memberCommittees;
   const committeeName = committees.length > 0
-    ? committees.map((committee) => `${committee!.name} — ${committee!.name_fa}`).join('، ')
+    ? committees.map((committee) => `${committee.name} — ${committee.name_fa}`).join('، ')
     : null;
   return {
     code: card.code,
@@ -1418,23 +1600,59 @@ export async function verifyMembershipPublic(code: string): Promise<PublicMember
   };
 }
 
-export async function issueCard(memberId: string, expiryDate: string): Promise<MembershipCard> {
-  const existing = await getMemberCard(memberId);
-  if (existing?.status === 'active') {
+export async function issueCard(
+  memberId: string,
+  expiryDate: string,
+  committeeId: string | null = null,
+): Promise<MembershipCard> {
+  const sectionId = committeeId?.trim() || null;
+  const sb = getSupabase();
+
+  // A card is scoped to one committee/workgroup/publication. In particular,
+  // do not reuse (or extend) another section's active card: a person in three
+  // sections can have three independent, simultaneously valid cards.
+  const localState = sb ? null : loadLocalState();
+  const member = localState
+    ? localState.members.find((item) => item.id === memberId)
+    : await getMember(memberId);
+  if (!member) throw new Error('عضو یافت نشد.');
+  const sectionIds = committeeIdsOf(member);
+  if (sectionId && !sectionIds.includes(sectionId)) {
+    throw new Error('این عضو به کمیته، کارگروه یا نشریه انتخاب‌شده متصل نیست.');
+  }
+  if (localState) {
+    const session = await getSession();
+    if (session?.profile.role === 'committee_head') {
+      if (!sharesProfileCommittee(session.profile, member)) {
+        throw new Error('این عضو در محدودهٔ مدیریت کارت شما نیست.');
+      }
+      if (sectionId && !committeeIdsOf(session.profile).includes(sectionId)) {
+        throw new Error('صدور کارت برای این بخش در محدودهٔ کمیته‌های شما نیست.');
+      }
+    }
+  }
+
+  const existingCards = localState ? localState.cards : await listCards();
+  const existing = existingCards.find((card) =>
+    card.member_id === memberId
+    && card.status === 'active'
+    && (card.committee_id ?? null) === sectionId);
+  if (existing) {
     await updateCard(existing.id, { expiry_date: expiryDate });
     return { ...existing, expiry_date: expiryDate };
   }
-  const sb = getSupabase();
+
   const row: MembershipCard = {
     id: uid(),
     member_id: memberId,
+    committee_id: sectionId,
     code: await uniqueVerificationCode('membership_cards', 'CARD'),
     expiry_date: expiryDate,
     issued_at: new Date().toISOString(),
     status: 'active',
   };
   if (!sb) {
-    updateLocalState((s) => s.cards.push(row));
+    updateLocalState((state) => state.cards.push(row));
     return row;
   }
   const { data, error } = await sb.from(umsaTable('membership_cards')).insert(row).select().single();
@@ -1482,17 +1700,8 @@ export async function listCardRequests(): Promise<CardRequest[]> {
     const session = await getSession();
     if (!session) return [];
     const state = loadLocalState();
-    if (canViewAllMessages(session.profile)) return state.card_requests;
-    if (session.profile.role === 'committee_head') {
-      const memberIds = new Set(
-        state.members
-          .filter((member) => sharesProfileCommittee(session.profile, member))
-          .map((member) => member.id),
-      );
-      if (session.profile.member_id) memberIds.add(session.profile.member_id);
-      return state.card_requests.filter((request) => memberIds.has(request.member_id));
-    }
-    return state.card_requests.filter((request) => request.member_id === session.profile.member_id);
+    return state.card_requests.filter((request) =>
+      localCardRequestVisibleToProfile(state, session.profile, request));
   }
   const { data, error } = await sb.from(umsaTable('card_requests')).select('*').order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
@@ -1506,26 +1715,44 @@ export async function createCardRequest(input: NewCardRequest): Promise<CardRequ
   }
   const note = input.note.trim();
   if (note.length > 1000) throw new Error('توضیح درخواست کارت بیش از حد طولانی است.');
+  const sectionId = input.committee_id?.trim() || null;
   const sb = getSupabase();
+  const localState = sb ? null : loadLocalState();
+  const member = localState
+    ? localState.members.find((item) => item.id === input.member_id)
+    : await getMember(input.member_id);
+  if (!member) throw new Error('پرونده عضو یافت نشد.');
+  if (sectionId && !committeeIdsOf(member).includes(sectionId)) {
+    throw new Error('این عضو به بخش انتخاب‌شده متصل نیست.');
+  }
+
+  const cards = localState ? localState.cards : await listCards();
+  const requests = localState ? localState.card_requests : await listCardRequests();
+  const hasActiveCard = cards.some((card) => card.member_id === input.member_id
+    && card.status === 'active'
+    && (sectionId ? (card.committee_id ?? null) === sectionId : true));
+  if (hasActiveCard) {
+    throw new Error(sectionId ? 'برای این بخش کارت فعال وجود دارد.' : 'برای این عضو کارت فعال وجود دارد.');
+  }
+  const hasPendingRequest = requests.some((request) => request.member_id === input.member_id
+    && request.status === 'pending'
+    && (sectionId ? (request.committee_id ?? null) === sectionId : true));
+  if (hasPendingRequest) {
+    throw new Error('درخواست در حال بررسی برای این بخش قبلاً ثبت شده است.');
+  }
+
   if (sb) {
-    const existingCard = await getMemberCard(input.member_id);
-    if (existingCard?.status === 'active') throw new Error('برای این عضو کارت فعال وجود دارد.');
     const { data, error } = await sb.from(umsaTable('card_requests')).insert({
       member_id: input.member_id,
+      committee_id: sectionId,
       note,
     }).select().single();
     if (error) throw new Error(error.message);
     return data as CardRequest;
   }
-  const state = loadLocalState();
-  if (state.cards.some((card) => card.member_id === input.member_id && card.status === 'active')) {
-    throw new Error('برای این عضو کارت فعال وجود دارد.');
-  }
-  if (state.card_requests.some((request) => request.member_id === input.member_id && request.status === 'pending')) {
-    throw new Error('درخواست در حال بررسی برای این عضو قبلاً ثبت شده است.');
-  }
   const row: CardRequest = {
     ...input,
+    committee_id: sectionId,
     note,
     id: uid(),
     status: 'pending',
@@ -1550,7 +1777,11 @@ export async function reviewCardRequest(
     const state = loadLocalState();
     const request = state.card_requests.find((item) => item.id === id);
     const member = state.members.find((item) => item.id === request?.member_id);
-    if (!request || request.status !== 'pending' || !member || !canReviewMemberLocally(session.profile, member)) {
+    const sectionAllowed = session.profile.role !== 'committee_head'
+      || !request?.committee_id
+      || committeeIdsOf(session.profile).includes(request.committee_id);
+    if (!request || request.status !== 'pending' || !member || !sectionAllowed
+      || !canReviewMemberLocally(session.profile, member)) {
       throw new Error('شما به بررسی این درخواست دسترسی ندارید یا درخواست قبلاً بررسی شده است.');
     }
     updateLocalState((current) => {

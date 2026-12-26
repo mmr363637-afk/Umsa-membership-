@@ -12,7 +12,7 @@ import { useAuthStore } from '../store/authStore';
 import { can, canManageMember, committeeIdsOf, sharesProfileCommittee } from '../lib/permissions';
 
 const emptyForm: NewMember = {
-  first_name: '', last_name: '', student_number: '', membership_number: '',
+  first_name: '', last_name: '', first_name_en: '', last_name_en: '', student_number: '', membership_number: '',
   entry_year: '', phone: '', email: '', avatar_url: '', committee_id: null, committee_ids: [],
   position: '', is_active: true, bio: '',
 };
@@ -69,14 +69,14 @@ export default function Members() {
     : committees;
 
   const filtered = useMemo(() => {
-    const q = toEnDigits(search.trim());
+    const q = toEnDigits(search.trim().toLocaleLowerCase());
     return scopedMembers.filter((m) => {
       if (committeeFilter && !committeeIdsOf(m).includes(committeeFilter)) return false;
       if (statusFilter === 'active' && !m.is_active) return false;
       if (statusFilter === 'inactive' && m.is_active) return false;
       if (q) {
-        const hay = `${m.first_name} ${m.last_name} ${toEnDigits(m.student_number)} ${toEnDigits(m.membership_number)} ${toEnDigits(m.phone)}`;
-        if (!hay.includes(q) && !`${m.first_name} ${m.last_name}`.includes(search.trim())) return false;
+        const hay = `${m.first_name} ${m.last_name} ${m.first_name_en ?? ''} ${m.last_name_en ?? ''} ${toEnDigits(m.student_number)} ${toEnDigits(m.membership_number)} ${toEnDigits(m.phone)}`.toLocaleLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
@@ -104,8 +104,9 @@ export default function Members() {
     setAvatarPreview('');
     const memberCommittees = committeeIdsOf(m);
     setForm({
-      first_name: m.first_name, last_name: m.last_name, student_number: m.student_number,
-      membership_number: m.membership_number, entry_year: m.entry_year, phone: m.phone,
+      first_name: m.first_name, last_name: m.last_name,
+      first_name_en: m.first_name_en ?? '', last_name_en: m.last_name_en ?? '',
+      student_number: m.student_number, membership_number: m.membership_number, entry_year: m.entry_year, phone: m.phone,
       email: m.email, avatar_url: m.avatar_url,
       committee_id: memberCommittees[0] ?? null, committee_ids: memberCommittees,
       position: m.position, is_active: m.is_active, bio: m.bio,
@@ -186,8 +187,8 @@ export default function Members() {
   const downloadTemplate = async () => {
     const workbook = await XlsxPopulate.fromBlankAsync();
     const sheet = workbook.sheet(0);
-    sheet.cell('A1').value([['نام', 'نام خانوادگی', 'شماره دانشجویی', 'شماره عضویت', 'ورودی', 'شماره تماس', 'ایمیل', 'کمیته', 'سمت']]);
-    sheet.cell('A2').value([['مهدی', 'محمد رحیمی', '9912345', 'UMSA-001', '1399', '09123456789', '', 'SCOME', 'عضو']]);
+    sheet.cell('A1').value([['نام', 'نام خانوادگی', 'نام انگلیسی', 'نام خانوادگی انگلیسی', 'شماره دانشجویی', 'شماره عضویت', 'ورودی', 'شماره تماس', 'ایمیل', 'کمیته', 'سمت']]);
+    sheet.cell('A2').value([['مهدی', 'محمد رحیمی', 'Mahdi', 'Mohammad Rahimi', '9912345', 'UMSA-001', '1399', '09123456789', '', 'SCOME', 'عضو']]);
     const output = await workbook.outputAsync();
     const blob = output instanceof Blob
       ? output
@@ -238,6 +239,8 @@ export default function Members() {
           return {
             first_name: find(row, ['نام', 'first_name', 'FirstName']),
             last_name: find(row, ['نام خانوادگی', 'last_name', 'LastName']),
+            first_name_en: find(row, ['نام انگلیسی', 'first_name_en', 'FirstNameEn', 'EnglishFirstName']),
+            last_name_en: find(row, ['نام خانوادگی انگلیسی', 'last_name_en', 'LastNameEn', 'EnglishLastName']),
             student_number: find(row, ['شماره دانشجویی', 'student_number', 'StudentNumber']),
             membership_number: find(row, ['شماره عضویت', 'membership_number', 'MembershipNumber']),
             entry_year: find(row, ['ورودی', 'entry_year', 'EntryYear']),
@@ -359,6 +362,7 @@ export default function Members() {
                         <Avatar name={`${m.first_name} ${m.last_name}`} src={m.avatar_url} />
                         <div>
                           <div className="font-bold text-slate-800">{m.first_name} {m.last_name}</div>
+                          {(m.first_name_en || m.last_name_en) && <div className="text-xs text-slate-500" dir="ltr">{`${m.first_name_en ?? ''} ${m.last_name_en ?? ''}`.trim()}</div>}
                           <div className="text-xs text-slate-400">{m.phone || '—'}</div>
                         </div>
                       </Link>
@@ -407,6 +411,12 @@ export default function Members() {
           </Field>
           <Field label="نام خانوادگی *">
             <Input required value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} />
+          </Field>
+          <Field label="نام انگلیسی" hint="برای گواهی انگلیسی">
+            <Input dir="ltr" value={form.first_name_en ?? ''} onChange={(e) => setForm({ ...form, first_name_en: e.target.value })} placeholder="Mahdi" />
+          </Field>
+          <Field label="نام خانوادگی انگلیسی" hint="برای گواهی انگلیسی">
+            <Input dir="ltr" value={form.last_name_en ?? ''} onChange={(e) => setForm({ ...form, last_name_en: e.target.value })} placeholder="Mohammad Rahimi" />
           </Field>
           <Field label="شماره دانشجویی">
             <Input value={form.student_number} onChange={(e) => setForm({ ...form, student_number: e.target.value })} />

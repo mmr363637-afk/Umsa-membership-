@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, CreditCard, MessageSquare, Plus, Send, X } from 'lucide-react';
 import {
-  Badge, Button, Card, CardHeader, EmptyState, Field, Modal, Spinner, Textarea, toast,
+  Badge, Button, Card, CardHeader, EmptyState, Field, Modal, Select, Spinner, Textarea, toast,
 } from '../components/ui';
 import {
-  createCardRequest, createMessage, listCardRequests, listMembers, listMessages, reviewCardRequest,
+  createCardRequest, createMessage, listCards, listCardRequests, listCommittees, listMembers, listMessages, reviewCardRequest,
 } from '../lib/db';
-import type { AdminMessage, CardRequest, CardRequestStatus, Member } from '../lib/types';
-import { can, canManageMember, sharesProfileCommittee } from '../lib/permissions';
+import type { AdminMessage, CardRequest, CardRequestStatus, Committee, Member, MembershipCard } from '../lib/types';
+import { can, canManageMember, committeeIdsOf, sharesProfileCommittee } from '../lib/permissions';
 import { toFaDigits, toJalali } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
 
@@ -28,24 +28,29 @@ export default function Messages() {
   const [requests, setRequests] = useState<CardRequest[]>([]);
   const [messages, setMessages] = useState<AdminMessage[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  const [committees, setCommittees] = useState<Committee[]>([]);
+  const [cards, setCards] = useState<MembershipCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const [reviewBusy, setReviewBusy] = useState<string | null>(null);
   const [requestOpen, setRequestOpen] = useState(false);
+  const [requestCommitteeId, setRequestCommitteeId] = useState('');
   const [requestNote, setRequestNote] = useState('');
   const [requestSaving, setRequestSaving] = useState(false);
 
   const load = async () => {
     setLoading(true);
     try {
-      const [requestRows, messageRows, memberRows] = await Promise.all([
-        listCardRequests(), listMessages(), listMembers(),
+      const [requestRows, messageRows, memberRows, committeeRows, cardRows] = await Promise.all([
+        listCardRequests(), listMessages(), listMembers(), listCommittees(), listCards(),
       ]);
       setRequests(requestRows);
       setMessages(messageRows);
       setMembers(memberRows);
+      setCommittees(committeeRows);
+      setCards(cardRows);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در بارگذاری پیام‌ها', 'error');
     } finally {
@@ -82,6 +87,13 @@ export default function Messages() {
     const member = members.find((item) => item.id === memberId);
     return member ? `${member.first_name} ${member.last_name}` : 'عضو';
   };
+  const canReviewCardRequest = (request: CardRequest): boolean => {
+    const member = members.find((item) => item.id === request.member_id);
+    if (!member || !canManageMember(profile, member) || !can(profile, 'cards.issue')) return false;
+    return profile?.role !== 'committee_head'
+      || !request.committee_id
+      || committeeIdsOf(profile).includes(request.committee_id);
+  };
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,8 +111,7 @@ export default function Messages() {
   };
 
   const review = async (request: CardRequest, status: 'approved' | 'rejected') => {
-    const member = members.find((item) => item.id === request.member_id);
-    if (!member || !canManageMember(profile, member) || !can(profile, 'cards.issue')) return;
+    if (!canReviewCardRequest(request)) return;
     setReviewBusy(request.id);
     try {
       await reviewCardRequest(request.id, status);
@@ -113,14 +124,36 @@ export default function Messages() {
     }
   };
 
+  const ownMember = members.find((member) => member.id === profile?.member_id);
+  const ownSections = committeeIdsOf(ownMember)
+    .map((committeeId) => committees.find((committee) => committee.id === committeeId))
+    .filter((committee): committee is Committee => Boolean(committee));
+  const ownCards = cards.filter((card) => card.member_id === profile?.member_id);
+  const sectionHasActiveCard = (committeeId: string) => ownCards.some((card) =>
+    card.committee_id === committeeId && card.status === 'active');
+  const availableOwnSections = ownSections.filter((committee) => !sectionHasActiveCard(committee.id));
+  const openRequest = () => {
+    setRequestCommitteeId(availableOwnSections[0]?.id ?? ownSections[0]?.id ?? '');
+    setRequestOpen(true);
+  };
+
   const submitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile?.member_id) return;
+    if (ownSections.length > 0 && !requestCommitteeId) {
+      toast('بخش موردنظر برای کارت را انتخاب کنید', 'error');
+      return;
+    }
     setRequestSaving(true);
     try {
-      await createCardRequest({ member_id: profile.member_id, note: requestNote });
+      await createCardRequest({
+        member_id: profile.member_id,
+        committee_id: ownSections.length > 0 ? requestCommitteeId : null,
+        note: requestNote,
+      });
       toast('درخواست کارت عضویت ثبت شد.');
       setRequestOpen(false);
+      setRequestCommitteeId('');
       setRequestNote('');
       await load();
     } catch (err) {
@@ -141,7 +174,7 @@ export default function Messages() {
           <h1 className="text-2xl font-black text-umsa-navy">پیام‌ها و درخواست‌ها</h1>
           <p className="mt-1 text-sm text-slate-500">درخواست کارت عضویت و گفت‌وگوی یک‌به‌یک با مدیر انجمن</p>
         </div>
-        {hasLinkedMember && <Button onClick={() => setRequestOpen(true)}><Plus className="h-4 w-4" /> درخواست کارت جدید</Button>}
+        {hasLinkedMember && <Button onClick={openRequest}><Plus className="h-4 w-4" /> درخواست کارت جدید</Button>}
       </div>
 
       <Card>
@@ -151,14 +184,18 @@ export default function Messages() {
         ) : (
           <div className="divide-y divide-slate-100">
             {visibleRequests.map((request) => {
-              const member = members.find((item) => item.id === request.member_id);
-              const canReview = Boolean(member && canManageMember(profile, member) && can(profile, 'cards.issue'));
+              const canReview = canReviewCardRequest(request);
               return (
                 <div key={request.id} className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-slate-800">{memberName(request.member_id)}</span>
                       <Badge color={STATUS_COLORS[request.status]}>{STATUS_LABELS[request.status]}</Badge>
+                      {request.committee_id && (
+                        <Badge color="#0e8fa8">
+                          {committees.find((committee) => committee.id === request.committee_id)?.name ?? 'بخش نامعتبر'}
+                        </Badge>
+                      )}
                     </div>
                     <div className="mt-1 text-xs text-slate-400">{toJalali(request.created_at)}</div>
                     {request.note && <p className="mt-2 text-sm leading-6 text-slate-600">{request.note}</p>}
@@ -244,12 +281,32 @@ export default function Messages() {
       <Modal open={requestOpen} onClose={() => setRequestOpen(false)} title="درخواست کارت عضویت">
         <form onSubmit={submitRequest} className="space-y-4">
           <div className="flex items-center gap-2 text-sm text-slate-600"><CreditCard className="h-5 w-5 text-umsa-teal" /> درخواست شما برای بررسی مدیر ارسال می‌شود.</div>
+          <Field
+            label="کمیته / کارگروه / نشریه *"
+            hint="هر بخش درخواست کارت مستقل خود را دارد."
+          >
+            <Select
+              required={ownSections.length > 0}
+              value={requestCommitteeId}
+              onChange={(event) => setRequestCommitteeId(event.target.value)}
+            >
+              {ownSections.length === 0 && <option value="">کارت عمومی</option>}
+              {ownSections.map((committee) => (
+                <option key={committee.id} value={committee.id} disabled={sectionHasActiveCard(committee.id)}>
+                  {committee.name} — {committee.name_fa}{sectionHasActiveCard(committee.id) ? ' (کارت فعال دارد)' : ''}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {ownSections.length > 0 && availableOwnSections.length === 0 && (
+            <p className="text-sm text-amber-700">برای همه بخش‌های شما کارت فعال وجود دارد.</p>
+          )}
           <Field label="توضیح برای مدیر (اختیاری)">
             <Textarea maxLength={1000} value={requestNote} onChange={(e) => setRequestNote(e.target.value)} placeholder="مثال: برای شرکت در برنامه‌ی بعدی به کارت نیاز دارم" />
           </Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setRequestOpen(false)}>انصراف</Button>
-            <Button type="submit" loading={requestSaving}>ثبت درخواست</Button>
+            <Button type="submit" loading={requestSaving} disabled={ownSections.length > 0 && availableOwnSections.length === 0}>ثبت درخواست</Button>
           </div>
         </form>
       </Modal>

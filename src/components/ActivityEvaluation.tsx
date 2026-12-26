@@ -183,14 +183,23 @@ export default function ActivityEvaluation({ activity }: { activity: Activity })
         ) : undefined}
       />
 
-      <div className="grid gap-4 p-5 sm:grid-cols-3">
+      <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg bg-slate-50 p-4">
-          <div className="text-xs text-slate-400">امتیاز شما</div>
+          <div className="text-xs text-slate-400">امتیاز شما در این برنامه</div>
           <div className="mt-1 text-2xl font-black text-umsa-navy">
             {toFaDigits(formatScore(evaluation.own_total))}
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            {evaluation.own_rank ? `رتبهٔ شما: ${toFaDigits(evaluation.own_rank)}` : 'هنوز امتیازی ثبت نشده است'}
+            {evaluation.own_rank ? `رتبهٔ این برنامه: ${toFaDigits(evaluation.own_rank)}` : 'هنوز امتیازی ثبت نشده است'}
+          </div>
+        </div>
+        <div className="rounded-lg bg-slate-50 p-4">
+          <div className="text-xs text-slate-400">امتیاز شما در تمام دوران</div>
+          <div className="mt-1 text-2xl font-black text-umsa-navy">
+            {toFaDigits(formatScore(evaluation.own_all_time_total))}
+          </div>
+          <div className="mt-1 text-xs text-slate-500">
+            {evaluation.own_all_time_rank ? `رتبهٔ کلی: ${toFaDigits(evaluation.own_all_time_rank)}` : 'جمع تمام برنامه‌ها'}
           </div>
         </div>
         <div className="rounded-lg bg-slate-50 p-4">
@@ -229,6 +238,48 @@ export default function ActivityEvaluation({ activity }: { activity: Activity })
         )}
         <p className="mt-3 text-xs leading-5 text-slate-400">رتبه‌بندی فقط اعضای با حداقل یک امتیاز ثبت‌شده را شامل می‌شود.</p>
       </div>
+
+      <div className="border-t border-slate-100 p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Trophy className="h-5 w-5 text-amber-500" />
+          <h3 className="font-bold text-slate-800">Top 10 همه برنامه‌ها — امتیازات تمام دوران</h3>
+        </div>
+        {(evaluation.overall_top10 ?? []).length === 0 ? (
+          <p className="text-sm text-slate-400">هنوز امتیازی برای رتبه‌بندی کلی ثبت نشده است.</p>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            {(evaluation.overall_top10 ?? []).map((entry) => (
+              <div key={entry.member_id} className="flex items-center gap-3 rounded-lg border border-amber-100 bg-amber-50/40 p-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-black text-amber-700">
+                  {toFaDigits(entry.rank)}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-slate-700">{entry.member_name}</div>
+                  <div className="text-xs text-slate-500">
+                    {toFaDigits(formatScore(entry.total_score))} امتیاز
+                    {entry.activity_count != null && ` · ${toFaDigits(entry.activity_count)} برنامه`}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 text-xs leading-5 text-slate-400">جمع امتیازات هر نفر در همه فعالیت‌های امتیازده‌شده محاسبه می‌شود؛ جزئیات معیارهای دیگر اعضا نمایش داده نمی‌شود.</p>
+      </div>
+
+      {evaluation.own_activity_totals.length > 0 && (
+        <div className="border-t border-slate-100 p-5">
+          <h3 className="mb-3 font-bold text-slate-800">امتیازات من در تمام برنامه‌ها</h3>
+          <div className="space-y-2">
+            {evaluation.own_activity_totals.map((entry) => (
+              <div key={entry.activity_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-4 py-3 text-sm">
+                <span className="font-medium text-slate-700">{entry.activity_title}</span>
+                <Badge color="#0e8fa8">{toFaDigits(formatScore(entry.total_score))} امتیاز</Badge>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!canManage && (
         <div className="border-t border-slate-100 p-5">
@@ -271,12 +322,12 @@ export default function ActivityEvaluation({ activity }: { activity: Activity })
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-bold text-slate-800">ماتریس امتیاز اعضا</h3>
-              <p className="mt-1 text-xs text-slate-400">برای هر عضو و هر معیار جداگانه امتیاز و توضیح ثبت کنید. برای حذف امتیاز، خانه را خالی کنید و ذخیره کنید.</p>
+              <p className="mt-1 text-xs text-slate-400">فقط افراد حاضر در این برنامه نمایش داده می‌شوند. برای هر حاضر و هر معیار جداگانه امتیاز و توضیح ثبت کنید؛ برای حذف امتیاز، خانه را خالی کنید.</p>
             </div>
             <Badge color="#0e8fa8">{toFaDigits(evaluation.members.length)} عضو</Badge>
           </div>
           {evaluation.members.length === 0 ? (
-            <p className="text-sm text-slate-400">عضو فعالی در محدودهٔ شما یافت نشد.</p>
+            <p className="text-sm text-slate-400">فرد حاضری با پروندهٔ عضو در این برنامه ثبت نشده است. ابتدا در بخش افراد فعالیت، حاضران و عضو مرتبط آن‌ها را مشخص کنید.</p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-slate-200">
               <table className="w-full min-w-[900px] border-collapse text-right text-sm">

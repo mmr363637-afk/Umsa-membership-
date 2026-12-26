@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_H, CARD_PDF_HEIGHT, CARD_PDF_WIDTH, CARD_W } from '../src/lib/card';
+import { CARD_H, CARD_PDF_HEIGHT, CARD_PDF_WIDTH, CARD_W, membershipCardDisplayName } from '../src/lib/card';
+import type { Member } from '../src/lib/types';
 
 describe('portrait membership card geometry', () => {
   it('keeps the 1400 × 1750 portrait canvas and 4:5 ratio', () => {
@@ -14,5 +15,13 @@ describe('portrait membership card geometry', () => {
     expect(widthMm).toBeCloseTo(85.6, 5);
     expect(heightMm).toBeCloseTo(107, 5);
     expect(heightMm).toBeGreaterThan(widthMm);
+  });
+
+  it('uses an editable Latin name and keeps the Persian fallback for legacy members', () => {
+    const member = { first_name: 'مهدی', last_name: 'محمد رحیمی' } as Member;
+    expect(membershipCardDisplayName(member)).toBe('مهدی محمد رحیمی');
+    expect(membershipCardDisplayName({
+      ...member, first_name_en: 'Mahdi', last_name_en: 'Mohammad Rahimi',
+    })).toBe('Mahdi Mohammad Rahimi');
   });
 });
