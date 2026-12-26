@@ -279,7 +279,8 @@ export function buildSeedState(): DbState {
   ];
 
   return {
-    committees, members, activities, activity_people, templates, certificates,
+    committees, members, activities, activity_people,
+    evaluation_criteria: [], evaluation_scores: [], templates, certificates,
     records, cards, profiles, card_requests: [], messages: [],
   };
 }

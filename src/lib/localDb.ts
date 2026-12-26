@@ -16,6 +16,8 @@ function emptyState(): DbState {
     members: [],
     activities: [],
     activity_people: [],
+    evaluation_criteria: [],
+    evaluation_scores: [],
     templates: [],
     certificates: [],
     records: [],

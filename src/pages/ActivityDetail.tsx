@@ -12,6 +12,7 @@ import { toFaDigits, toJalali, todayIso } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
 import { can, canManageActivity as canManageActivityRecord, canManageActivityPhotos, committeeIdsOf, sharesProfileCommittee } from '../lib/permissions';
 import ActivityGallery from '../components/ActivityGallery';
+import ActivityEvaluation from '../components/ActivityEvaluation';
 
 const TYPE_COLORS: Record<RecipientType, string> = {
   participant: '#0e8fa8',
@@ -245,6 +246,8 @@ export default function ActivityDetail() {
       </Card>
 
       <ActivityGallery activity={activity} canManage={managesPhotos} onChanged={load} />
+
+      <ActivityEvaluation activity={activity} />
 
       {/* People groups */}
       {(['participant', 'executive', 'instructor'] as RecipientType[]).map((type) => (

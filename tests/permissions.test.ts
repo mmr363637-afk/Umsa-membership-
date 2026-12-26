@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canManageActivity, canManageActivityPhotos, canManageCertificate, canManageMember, canViewMember, committeeIdsOf, isOwnMemberProfile, sharesProfileCommittee } from '../src/lib/permissions';
+import { canManageActivity, canManageActivityPhotos, canManageCertificate, canManageEvaluation, canManageMember, canViewMember, committeeIdsOf, isOwnMemberProfile, sharesProfileCommittee } from '../src/lib/permissions';
 import type { Profile } from '../src/lib/types';
 
 function profile(role: Profile['role'], committee_id: string | null = 'committee-a', member_id: string | null = null): Profile {
@@ -38,6 +38,16 @@ describe('role scope', () => {
     expect(canManageActivityPhotos(profile('member', 'committee-b'), activity)).toBe(false);
     expect(canManageActivityPhotos(profile('committee_head', 'committee-b'), activity)).toBe(true);
     expect(canManageActivityPhotos(profile('committee_head', 'committee-a'), activity)).toBe(false);
+  });
+
+  it('limits evaluation writes to managers and the relevant committee head', () => {
+    const activity = { committee_id: 'committee-a' };
+    expect(canManageEvaluation(profile('super_admin', null), activity)).toBe(true);
+    expect(canManageEvaluation(profile('secretary', null), activity)).toBe(true);
+    expect(canManageEvaluation(profile('committee_head', 'committee-a'), activity)).toBe(true);
+    expect(canManageEvaluation(profile('committee_head', 'committee-b'), activity)).toBe(false);
+    expect(canManageEvaluation(profile('pr', 'committee-a'), activity)).toBe(false);
+    expect(canManageEvaluation(profile('member', 'committee-a'), activity)).toBe(false);
   });
 
   it('allows a member to open only the linked member profile', () => {

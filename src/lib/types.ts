@@ -84,6 +84,82 @@ export interface ActivityPerson {
   created_at: string;
 }
 
+export type EvaluationCriterionKind = 'standard' | 'idea' | 'attendance' | 'bonus';
+
+export const EVALUATION_KIND_LABELS: Record<EvaluationCriterionKind, string> = {
+  standard: 'معیار عادی',
+  idea: 'ایده / پیشنهاد',
+  attendance: 'حضور و شرکت',
+  bonus: 'امتیاز مازاد',
+};
+
+export interface EvaluationCriterion {
+  id: string;
+  activity_id: string;
+  name: string;
+  max_score: number;
+  kind: EvaluationCriterionKind;
+  sort_order: number;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvaluationScore {
+  id: string;
+  activity_id: string;
+  criterion_id: string;
+  member_id: string;
+  score: number;
+  note: string;
+  evaluated_by: string | null;
+  created_at: string;
+  updated_at: string;
+  member_name?: string;
+}
+
+export interface EvaluationMember {
+  id: string;
+  name: string;
+}
+
+export interface EvaluationTop10Entry {
+  member_id: string;
+  member_name: string;
+  total_score: number;
+  rank: number;
+}
+
+export interface ActivityEvaluation {
+  activity_id: string;
+  can_manage: boolean;
+  criteria: EvaluationCriterion[];
+  members: EvaluationMember[];
+  own_member: EvaluationMember | null;
+  scores: EvaluationScore[];
+  top10: EvaluationTop10Entry[];
+  own_total: number;
+  own_rank: number | null;
+  max_total: number;
+}
+
+export interface EvaluationScoreInput {
+  criterion_id: string;
+  member_id: string;
+  /** Null or an empty value clears this cell. */
+  score: number | null;
+  note?: string;
+}
+
+export interface EvaluationCriterionInput {
+  id?: string;
+  name: string;
+  max_score: number;
+  kind: EvaluationCriterionKind;
+  sort_order: number;
+}
+
 export interface TextBlock {
   id: string;
   text: string; // supports {{variables}}
@@ -214,6 +290,8 @@ export interface DbState {
   members: Member[];
   activities: Activity[];
   activity_people: ActivityPerson[];
+  evaluation_criteria: EvaluationCriterion[];
+  evaluation_scores: EvaluationScore[];
   templates: CertificateTemplate[];
   certificates: Certificate[];
   records: MemberRecord[];
@@ -233,6 +311,7 @@ export type NewActivity = Omit<Activity, 'id' | 'created_at'>;
 export type NewTemplate = Omit<CertificateTemplate, 'id' | 'created_at'>;
 export type NewCertificate = Omit<Certificate, 'id' | 'created_at'>;
 export type NewActivityPerson = Omit<ActivityPerson, 'id' | 'created_at'>;
+export type NewEvaluationCriterion = Omit<EvaluationCriterion, 'id' | 'created_at' | 'updated_at' | 'created_by' | 'updated_by'>;
 export type NewRecord = Omit<MemberRecord, 'id' | 'created_at'>;
 export type NewCard = Omit<MembershipCard, 'id' | 'issued_at'>;
 export type NewCardRequest = Omit<CardRequest, 'id' | 'status' | 'reviewed_by' | 'reviewed_at' | 'created_at'>;

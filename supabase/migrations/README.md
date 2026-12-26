@@ -22,6 +22,8 @@ to that project:
 | `20261225260000_umsa_multiple_committees_and_reliable_profiles.sql` | `20261225222822` | `umsa_multiple_committees_and_reliable_profiles` |
 | `20261225273000_umsa_committee_scope_reconciliation.sql` | `20261225223749` | `umsa_committee_scope_reconciliation` |
 | `20261225274500_umsa_activity_photo_rpc_and_acl.sql` | `20261225224724` | `umsa_activity_photo_rpc_and_acl` |
+| `20261226000000_umsa_activity_evaluations.sql` | `20261226044553` | `umsa_activity_evaluations` |
+| `20261226001000_umsa_evaluation_read_rls.sql` | `20261226044817` | `umsa_evaluation_read_rls` |
 
 For another existing project, inspect its migration history first and apply
 only missing migrations in the order above. Do not use a timestamp-only diff to
