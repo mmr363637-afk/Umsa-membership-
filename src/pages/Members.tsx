@@ -57,7 +57,8 @@ export default function Members() {
   useEffect(() => { load(); }, []);
 
   const scopedMembers = useMemo(() => {
-    if (profile?.role === 'member') return members.filter((m) => m.id === profile.member_id);
+    // Ordinary members have read-only directory access. Committee heads keep
+    // their existing committee scope; management remains a separate permission.
     if (profile?.role === 'committee_head') {
       return members.filter((member) => member.id === profile.member_id || sharesProfileCommittee(profile, member));
     }

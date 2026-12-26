@@ -10,6 +10,7 @@ import { renderCertificate, type CertificateVariables } from '../lib/certificate
 import { useAuthStore } from '../store/authStore';
 import { can } from '../lib/permissions';
 import { getSecretarySignatureDataUrl } from '../lib/branding';
+import { normalizeNumericDraft, numericDraftValue } from '../lib/numericInput';
 
 const SAMPLE_VARS: CertificateVariables = {
   first_name: 'Mahdi',
@@ -55,13 +56,10 @@ function NumericInput({ value, onValueChange, ...props }: NumericInputProps) {
   }, [value]);
 
   const commit = (raw: string) => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      setDraft(String(value));
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed)) {
+    const parsed = numericDraftValue(raw);
+    if (parsed === null) {
+      // Empty and incomplete drafts must not silently become zero. Restore the
+      // last valid position when the editor loses focus.
       setDraft(String(value));
       return;
     }
@@ -72,19 +70,22 @@ function NumericInput({ value, onValueChange, ...props }: NumericInputProps) {
   return (
     <Input
       {...props}
-      type="number"
-      step="any"
+      // A text input with a decimal keyboard accepts Persian digits as well as
+      // Latin digits. The native number input silently rejects Persian digits.
+      type="text"
+      inputMode="decimal"
+      dir="ltr"
       value={draft}
       onFocus={() => { focused.current = true; }}
       onChange={(event) => {
-        const raw = event.target.value;
-        setDraft(raw);
-        // Do not turn an empty input into zero. Valid keystrokes still update
-        // the live preview while the local string preserves decimals such as 1.5.
-        if (raw.trim() !== '') {
-          const parsed = Number(raw);
-          if (Number.isFinite(parsed)) onValueChange(parsed);
-        }
+        const normalized = normalizeNumericDraft(event.target.value);
+        // Ignore invalid characters rather than losing the previous draft.
+        if (normalized === null) return;
+        setDraft(normalized);
+        // Do not turn an empty or incomplete input into zero. Complete values,
+        // including zero and decimals, update the live preview immediately.
+        const parsed = numericDraftValue(normalized);
+        if (parsed !== null) onValueChange(parsed);
       }}
       onBlur={(event) => {
         focused.current = false;

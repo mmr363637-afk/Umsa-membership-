@@ -29,6 +29,17 @@ describe('official committee artwork', () => {
     expect(committeeCode('not a registered section')).toBeNull();
   });
 
+  it('uses the corrected SCORA, SCORP and SCOR names', () => {
+    const state = buildSeedState();
+    const byCode = (code: string) => state.committees.find((committee) => committee.name === code);
+    expect(byCode('SCORA')?.name_fa).toBe('سلامت جنسی');
+    expect(byCode('SCORP')?.name_fa).toBe('صلح');
+    expect(byCode('SCOR')?.name_fa).toBe('پژوهش');
+    expect(committeeBrand('SCORA').subtitle).toBe('Sexual & reproductive health');
+    expect(committeeBrand('SCORP').subtitle).toBe('Human rights & peace');
+    expect(committeeBrand('SCOR').subtitle).toBe('Research exchange');
+  });
+
   it('keeps SPARK and Capacity Building as separate demo sections', () => {
     const state = buildSeedState();
     const sparks = state.committees.find((committee) => committee.name === 'SPARKS');

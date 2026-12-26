@@ -1,5 +1,5 @@
 import type { DbState } from './types';
-import { buildSeedState } from './seed';
+import { buildSeedState, DEMO_COMMITTEES } from './seed';
 
 const DB_KEY = 'umsa-db-v1';
 const PW_KEY = 'umsa-local-passwords-v1';
@@ -37,16 +37,20 @@ function upgradeLegacyLocalTemplates(state: DbState): DbState {
       || !Array.isArray(template.layout?.blocks)) return template;
     let templateChanged = false;
     const blocks = template.layout.blocks.map((block) => {
-      // Only the old built-in recipient block is upgraded. In particular, do
-      // not reset coordinates on a custom template that already uses the
-      // English variable; those edits must remain editable.
-      if (block.text !== '{{full_name}}') return block;
+      // Upgrade the old Persian-variable block and the exact layout produced
+      // by the previous built-in English-template migration. Do not reset a
+      // custom template or a manually repositioned built-in recipient block.
+      const isPreviousEnglishLayout = block.text === '{{full_name_en}}'
+        && Number(block.x) === 3.3 && Number(block.y) === 43.5
+        && Number(block.width) === 84 && Number(block.font_size) === 96
+        && block.align === 'center' && Number(block.line_height) === 1.25;
+      if (block.text !== '{{full_name}}' && !isPreviousEnglishLayout) return block;
       changed = true;
       templateChanged = true;
       return {
         ...block,
-        text: '{{full_name_en}}', x: 3.3, y: 43.5, width: 84,
-        font_size: 96, align: 'center' as const, line_height: 1.25,
+        text: '{{full_name_en}}', x: 3.3, y: 45, width: 84,
+        font_size: 84, align: 'center' as const, line_height: 1.25,
       };
     });
     return templateChanged ? { ...template, layout: { ...template.layout, blocks } } : template;
@@ -54,12 +58,32 @@ function upgradeLegacyLocalTemplates(state: DbState): DbState {
   return changed ? { ...state, templates } : state;
 }
 
+const LEGACY_COMMITTEE_LABELS: Record<string, string> = {
+  SCORA: 'حقوق بشر و صلح',
+  SCORP: 'پژوهش',
+  SCOR: 'سلامت جنسی و باروری',
+};
+
+/** Upgrade only the known built-in labels; custom committee names stay intact. */
+function upgradeLegacyCommitteeNames(state: DbState): DbState {
+  if (!Array.isArray(state.committees)) return state;
+  const canonical = new Map(DEMO_COMMITTEES.map((committee) => [committee.name, committee] as const));
+  let changed = false;
+  const committees = state.committees.map((committee) => {
+    const current = canonical.get(committee.name);
+    if (!current || committee.name_fa !== LEGACY_COMMITTEE_LABELS[committee.name]) return committee;
+    changed = true;
+    return { ...committee, name_fa: current.name_fa, description: current.description };
+  });
+  return changed ? { ...state, committees } : state;
+}
+
 export function loadLocalState(): DbState {
   try {
     const raw = localStorage.getItem(DB_KEY);
     if (!raw) return emptyState();
     const parsed = JSON.parse(raw) as DbState;
-    return upgradeLegacyLocalTemplates({ ...emptyState(), ...parsed });
+    return upgradeLegacyCommitteeNames(upgradeLegacyLocalTemplates({ ...emptyState(), ...parsed }));
   } catch {
     return emptyState();
   }

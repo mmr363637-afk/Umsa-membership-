@@ -132,7 +132,8 @@ export function canViewMember(
 ): boolean {
   if (!profile) return false;
   if (isOwnMemberProfile(profile, member.id)) return true;
-  if (profile.role === 'member') return false;
+  // The member directory is read-only for ordinary members. Do not confuse
+  // this read permission with members.manage, which remains false for them.
   if (profile.role === 'committee_head') return sharesProfileCommittee(profile, member);
   return can(profile, 'members.view');
 }

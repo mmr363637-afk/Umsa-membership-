@@ -50,10 +50,11 @@ describe('role scope', () => {
     expect(canManageEvaluation(profile('member', 'committee-a'), activity)).toBe(false);
   });
 
-  it('allows a member to open only the linked member profile', () => {
+  it('allows ordinary members to read the directory without granting management', () => {
     const member = profile('member', 'committee-a', 'member-a');
     expect(canViewMember(member, { id: 'member-a', committee_id: 'committee-a' })).toBe(true);
-    expect(canViewMember(member, { id: 'member-b', committee_id: 'committee-a' })).toBe(false);
+    expect(canViewMember(member, { id: 'member-b', committee_id: 'committee-a' })).toBe(true);
+    expect(canManageMember(member, { id: 'member-b', committee_id: 'committee-a' })).toBe(false);
   });
 
   it('supports multiple committees and keeps legacy rows readable', () => {
