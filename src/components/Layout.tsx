@@ -41,7 +41,6 @@ export default function Layout() {
 
   const visibleNav = NAV.filter((item) => {
     if (item.to === '/my-profile') return Boolean(profile?.member_id);
-    if (item.to === '/members' && profile?.role === 'member') return false;
     if (!item.perm) return true;
     return can(profile, item.perm as never);
   });

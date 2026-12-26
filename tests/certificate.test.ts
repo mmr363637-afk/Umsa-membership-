@@ -65,7 +65,7 @@ describe('certificate branding', () => {
     for (const template of defaultTemplates()) {
       const recipient = template.layout.blocks.find((block) => block.text === '{{full_name_en}}');
       expect(recipient).toBeDefined();
-      expect(recipient).toMatchObject({ x: 3.3, y: 43.5, width: 84, align: 'center' });
+      expect(recipient).toMatchObject({ x: 3.3, y: 45, width: 84, font_size: 84, align: 'center' });
       expect(recipient!.y).toBeGreaterThan(37.5);
       const firstBody = template.layout.blocks.find((block) => block.text.startsWith('has successfully')
         || block.text.startsWith('This certificate is presented')

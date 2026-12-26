@@ -24,6 +24,9 @@ to that project:
 | `20261225274500_umsa_activity_photo_rpc_and_acl.sql` | `20261225224724` | `umsa_activity_photo_rpc_and_acl` |
 | `20261226000000_umsa_activity_evaluations.sql` | `20261226044553` | `umsa_activity_evaluations` |
 | `20261226001000_umsa_evaluation_read_rls.sql` | `20261226044817` | `umsa_evaluation_read_rls` |
+| `20261226120000_umsa_english_names_and_section_cards.sql` | `20261226112427` | `20261226120000_umsa_english_names_and_section_cards` |
+| `20261226121000_umsa_career_evaluation_attendees.sql` | `20261226172613` | `20261226121000_umsa_career_evaluation_attendees` |
+| `20261226130000_umsa_member_directory_and_certificate_layout.sql` | `20261226172601` | `20261226130000_umsa_member_directory_and_certificate_layout` |
 
 For another existing project, inspect its migration history first and apply
 only missing migrations in the order above. Do not use a timestamp-only diff to
@@ -31,13 +34,8 @@ decide whether the connector already applied one of these SQL files: the remote
 version and name are both recorded above. For a new project, use `schema.sql`
 instead of replaying the historical sequence.
 
-## Pending follow-up migrations
+## Follow-up migrations
 
-The two files below are new source migrations for the five requested follow-up
-fixes. They are **not** recorded as applied to the current remote project yet;
-inspect its history and apply them only when deployment is authorized:
-
-1. `20261226120000_umsa_english_names_and_section_cards.sql`
-2. `20261226121000_umsa_career_evaluation_attendees.sql`
-
-`schema.sql` already includes their final definitions for fresh installations.
+The follow-up migrations above are recorded as applied to the current remote
+project. `schema.sql` includes their final definitions for fresh installations;
+for another existing project, inspect its history before applying them.

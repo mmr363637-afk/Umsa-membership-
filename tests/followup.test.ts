@@ -221,16 +221,43 @@ describe('follow-up membership, names, and evaluations', () => {
       Object.assign(recipient, {
         text: '{{full_name}}', x: 7, y: 37.5, width: 65, font_size: 112, align: 'left',
       });
+      const previousEnglishRecipient = current.templates[1]!.layout.blocks
+        .find((block) => block.text === '{{full_name_en}}')!;
+      Object.assign(previousEnglishRecipient, {
+        x: 3.3, y: 43.5, width: 84, font_size: 96, align: 'center', line_height: 1.25,
+      });
       current.templates.push({
         ...template, id: 'custom-legacy-template', name: 'Custom legacy', is_default: false,
       });
     });
     const loaded = loadLocalState();
     expect(loaded.templates[0]!.layout.blocks.find((block) => block.text === '{{full_name_en}}')).toMatchObject({
-      x: 3.3, y: 43.5, width: 84, font_size: 96, align: 'center',
+      x: 3.3, y: 45, width: 84, font_size: 84, align: 'center',
+    });
+    expect(loaded.templates[1]!.layout.blocks.find((block) => block.text === '{{full_name_en}}')).toMatchObject({
+      x: 3.3, y: 45, width: 84, font_size: 84, align: 'center',
     });
     expect(loaded.templates.find((template) => template.id === 'custom-legacy-template')!.layout.blocks
       .some((block) => block.text === '{{full_name}}')).toBe(true);
+  });
+
+  it('upgrades legacy built-in committee labels without changing custom sections', async () => {
+    await seedDemoData();
+    updateLocalState((current) => {
+      const scora = current.committees.find((committee) => committee.name === 'SCORA')!;
+      const scorp = current.committees.find((committee) => committee.name === 'SCORP')!;
+      const scor = current.committees.find((committee) => committee.name === 'SCOR')!;
+      Object.assign(scora, { name_fa: 'حقوق بشر و صلح' });
+      Object.assign(scorp, { name_fa: 'پژوهش' });
+      Object.assign(scor, { name_fa: 'سلامت جنسی و باروری' });
+      current.committees.push({ ...scora, id: 'custom-committee', name: 'CUSTOM', name_fa: 'نام سفارشی' });
+    });
+
+    const loaded = loadLocalState();
+    expect(loaded.committees.find((committee) => committee.name === 'SCORA')?.name_fa).toBe('سلامت جنسی');
+    expect(loaded.committees.find((committee) => committee.name === 'SCORP')?.name_fa).toBe('صلح');
+    expect(loaded.committees.find((committee) => committee.name === 'SCOR')?.name_fa).toBe('پژوهش');
+    expect(loaded.committees.find((committee) => committee.id === 'custom-committee')?.name_fa).toBe('نام سفارشی');
   });
 
   it('keeps internal card lookups scoped while public QR verification stays available', async () => {

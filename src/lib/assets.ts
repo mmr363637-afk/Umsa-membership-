@@ -26,9 +26,9 @@ export interface CommitteeBrand {
 const COMMITTEE_BRANDS: Record<string, CommitteeBrand> = {
   SCOME: { color: '#101175', header: '#101175', body: '#797DD5', headerText: '#FFFFFF', subtitle: 'Medical education' },
   SCOPH: { color: '#F67C3D', header: '#F67C3D', body: '#F9E3D7', headerText: '#174060', subtitle: 'Public health' },
-  SCORA: { color: '#BD222A', header: '#BD222A', body: '#F6E1E3', headerText: '#FFFFFF', subtitle: 'Human rights & peace' },
-  SCORP: { color: '#5F903F', header: '#5F903F', body: '#E7EFDF', headerText: '#102A43', subtitle: 'Research exchange' },
-  SCOR: { color: '#1EC9E7', header: '#0A2B56', body: '#DDF6FA', headerText: '#FFFFFF', subtitle: 'Sexual & reproductive health' },
+  SCORA: { color: '#BD222A', header: '#BD222A', body: '#F6E1E3', headerText: '#FFFFFF', subtitle: 'Sexual & reproductive health' },
+  SCORP: { color: '#5F903F', header: '#5F903F', body: '#E7EFDF', headerText: '#102A43', subtitle: 'Human rights & peace' },
+  SCOR: { color: '#1EC9E7', header: '#0A2B56', body: '#DDF6FA', headerText: '#FFFFFF', subtitle: 'Research exchange' },
   PR: { color: '#FF6B57', header: '#174060', body: '#FDE5E1', headerText: '#FFFFFF', subtitle: 'Public relations' },
   SPARKS: { color: '#714DFF', header: '#174060', body: '#E9E4FF', headerText: '#FFFFFF', subtitle: 'UMSA working group' },
   CAPACITY: { color: '#1E9E6B', header: '#174060', body: '#DFF3E9', headerText: '#FFFFFF', subtitle: 'Capacity building' },

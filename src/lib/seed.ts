@@ -53,7 +53,7 @@ export function defaultTemplates(): CertificateTemplate[] {
     block({ text: 'This is to certify that :', x: 7, y: 35.5, width: 50, font_size: 42, font_family: 'sans', color: green, align: 'left' }),
     // Center the recipient across the same body column as the certificate
     // text and leave enough vertical space below the introductory line.
-    block({ text: '{{full_name_en}}', x: 3.3, y: 43.5, width: 84, font_size: 96, font_family: 'script', color: blue, align: 'center', line_height: 1.25 }),
+    block({ text: '{{full_name_en}}', x: 3.3, y: 45, width: 84, font_size: 84, font_family: 'script', color: blue, align: 'center', line_height: 1.25 }),
     ...body,
     ...(type === 'instructor' ? [] : secretaryBlocks()),
     ...deputyBlocks(type === 'instructor'),
@@ -97,9 +97,9 @@ export function defaultTemplates(): CertificateTemplate[] {
 export const DEMO_COMMITTEES = [
   { name: 'SCOME', name_fa: 'آموزش پزشکی', color: '#101175', description: 'کمیته آموزش پزشکی (Standing Committee on Medical Education)' },
   { name: 'SCOPH', name_fa: 'سلامت عمومی', color: '#F67C3D', description: 'کمیته سلامت عمومی (Standing Committee on Public Health)' },
-  { name: 'SCORA', name_fa: 'حقوق بشر و صلح', color: '#BD222A', description: 'کمیته حقوق بشر و صلح (Standing Committee on Human Rights and Peace)' },
-  { name: 'SCORP', name_fa: 'پژوهش', color: '#5F903F', description: 'کمیته پژوهش (Standing Committee on Research Exchange)' },
-  { name: 'SCOR', name_fa: 'سلامت جنسی و باروری', color: '#1EC9E7', description: 'کمیته سلامت جنسی و باروری (Standing Committee on Sexual and Reproductive Health)' },
+  { name: 'SCORA', name_fa: 'سلامت جنسی', color: '#BD222A', description: 'کمیته سلامت جنسی (Standing Committee on Sexual and Reproductive Health)' },
+  { name: 'SCORP', name_fa: 'صلح', color: '#5F903F', description: 'کمیته صلح (Standing Committee on Human Rights and Peace)' },
+  { name: 'SCOR', name_fa: 'پژوهش', color: '#1EC9E7', description: 'کمیته پژوهش (Standing Committee on Research Exchange)' },
   { name: 'PR', name_fa: 'روابط عمومی', color: '#FF6B57', description: 'کارگروه روابط عمومی انجمن' },
   { name: 'SPARKS', name_fa: 'کارگروه SPARK', color: '#714DFF', description: 'کارگروه SPARK — UMSA Working Group' },
   { name: 'CAPACITY', name_fa: 'کارگروه ظرفیت‌سازی', color: '#1E9E6B', description: 'کارگروه Capacity Building — UMSA Working Group' },
