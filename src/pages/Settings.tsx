@@ -8,7 +8,8 @@ import { useAuthStore } from '../store/authStore';
 import { can } from '../lib/permissions';
 
 const EMPTY_STATE: DbState = {
-  committees: [], members: [], activities: [], activity_people: [], templates: [],
+  committees: [], members: [], activities: [], activity_people: [],
+  evaluation_criteria: [], evaluation_scores: [], templates: [],
   certificates: [], records: [], cards: [], profiles: [], card_requests: [], messages: [],
 };
 

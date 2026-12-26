@@ -6,6 +6,7 @@ export type Permission =
   | 'activities.view'
   | 'activities.manage'
   | 'activities.photos.manage'
+  | 'evaluations.manage'
   | 'certificates.view'
   | 'certificates.issue'
   | 'templates.manage'
@@ -20,18 +21,18 @@ export type Permission =
 
 const MATRIX: Record<Role, Permission[]> = {
   super_admin: [
-    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage',
+    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage', 'evaluations.manage',
     'certificates.view', 'certificates.issue', 'templates.manage',
     'cards.view', 'cards.issue', 'committees.manage', 'users.manage', 'settings.manage', 'backup.manage',
     'messages.view', 'messages.send',
   ],
   secretary: [
-    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage',
+    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage', 'evaluations.manage',
     'certificates.view', 'certificates.issue', 'templates.manage',
     'cards.view', 'cards.issue', 'committees.manage', 'messages.view', 'messages.send',
   ],
   committee_head: [
-    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage',
+    'members.view', 'members.manage', 'activities.view', 'activities.manage', 'activities.photos.manage', 'evaluations.manage',
     'certificates.view', 'certificates.issue', 'cards.view', 'cards.issue', 'messages.view', 'messages.send',
   ],
   pr: [
@@ -93,6 +94,16 @@ export function canManageActivityPhotos(
   activity: CommitteeMembership,
 ): boolean {
   if (!can(profile, 'activities.photos.manage')) return false;
+  if (profile?.role === 'committee_head') return sharesProfileCommittee(profile, activity);
+  return true;
+}
+
+/** Only managers, secretaries and heads of the activity's committee may score. */
+export function canManageEvaluation(
+  profile: Profile | null,
+  activity: CommitteeMembership,
+): boolean {
+  if (!can(profile, 'evaluations.manage')) return false;
   if (profile?.role === 'committee_head') return sharesProfileCommittee(profile, activity);
   return true;
 }

@@ -7,6 +7,7 @@
 
 import type {
   Activity,
+  ActivityEvaluation,
   ActivityPerson,
   AdminMessage,
   CardRequest,
@@ -14,6 +15,10 @@ import type {
   CertificateTemplate,
   Committee,
   DbState,
+  EvaluationCriterion,
+  EvaluationCriterionInput,
+  EvaluationScore,
+  EvaluationScoreInput,
   Member,
   MemberRecord,
   MembershipCard,
@@ -41,8 +46,9 @@ import {
   updateLocalState,
 } from './localDb';
 import { DEMO_COMMITTEES, DEMO_PASSWORDS, buildSeedState, defaultTemplates } from './seed';
+import { evaluationTotal } from './evaluations';
 import { genCode, toEnDigits, todayIso, uid } from './utils';
-import { committeeIdsOf, isOwnMemberProfile, sharesProfileCommittee } from './permissions';
+import { canManageEvaluation, committeeIdsOf, isOwnMemberProfile, sharesProfileCommittee } from './permissions';
 import { clearImageCache } from './storage';
 
 export { isSupabaseConfigured };
@@ -402,11 +408,34 @@ async function ensureBaseData(): Promise<void> {
 
 export async function getAllState(): Promise<DbState> {
   const sb = getSupabase();
-  if (!sb) return loadLocalState();
+  if (!sb) {
+    const state = loadLocalState();
+    const session = await getSession();
+    if (!session) return { ...state, evaluation_criteria: [], evaluation_scores: [] };
+    const { profile } = session;
+    if (profile.role === 'super_admin' || profile.role === 'secretary') return state;
+    const activityById = new Map(state.activities.map((activity) => [activity.id, activity]));
+    const canManageActivityEvaluation = (activityId: string) => {
+      const activity = activityById.get(activityId);
+      return Boolean(activity && canManageEvaluation(profile, activity));
+    };
+    return {
+      ...state,
+      evaluation_criteria: state.evaluation_criteria.filter((criterion) =>
+        canManageActivityEvaluation(criterion.activity_id)),
+      evaluation_scores: state.evaluation_scores.filter((score) => {
+        if (score.member_id === profile.member_id) return true;
+        const activity = activityById.get(score.activity_id);
+        const member = state.members.find((item) => item.id === score.member_id);
+        return Boolean(activity && member && canManageActivityEvaluation(score.activity_id)
+          && localEvaluationMemberInScope(profile, activity, member, state));
+      }),
+    };
+  }
   const tables = [
     'committees', 'members', 'activities', 'activity_people',
     'certificate_templates', 'certificates', 'member_records', 'membership_cards', 'profiles',
-    'card_requests', 'messages',
+    'card_requests', 'messages', 'evaluation_criteria', 'evaluation_scores',
   ] as const;
   const results = await Promise.all(tables.map((t) => sb.from(umsaTable(t)).select('*')));
   const failed = results.find((result) => result.error);
@@ -424,6 +453,15 @@ export async function getAllState(): Promise<DbState> {
     profiles: pick<Profile>(8),
     card_requests: pick<CardRequest>(9),
     messages: pick<AdminMessage>(10),
+    evaluation_criteria: pick<EvaluationCriterion>(11).map((criterion) => ({
+      ...criterion,
+      max_score: Number(criterion.max_score),
+      sort_order: Number(criterion.sort_order),
+    })),
+    evaluation_scores: pick<EvaluationScore>(12).map((score) => ({
+      ...score,
+      score: Number(score.score),
+    })),
   };
 }
 
@@ -687,6 +725,7 @@ export async function deleteMember(id: string): Promise<void> {
       s.members = s.members.filter((x) => x.id !== id);
       s.records = s.records.filter((x) => x.member_id !== id);
       s.cards = s.cards.filter((x) => x.member_id !== id);
+      s.evaluation_scores = s.evaluation_scores.filter((x) => x.member_id !== id);
       s.card_requests = s.card_requests.filter((x) => x.member_id !== id);
       s.messages = s.messages.filter((x) => x.member_id !== id);
       s.activity_people.forEach((p) => { if (p.member_id === id) p.member_id = null; });
@@ -797,6 +836,8 @@ export async function deleteActivity(id: string): Promise<void> {
       s.activities = s.activities.filter((x) => x.id !== id);
       s.activity_people = s.activity_people.filter((x) => x.activity_id !== id);
       s.certificates = s.certificates.filter((x) => x.activity_id !== id);
+      s.evaluation_criteria = s.evaluation_criteria.filter((x) => x.activity_id !== id);
+      s.evaluation_scores = s.evaluation_scores.filter((x) => x.activity_id !== id);
       s.records = s.records.filter((x) => x.activity_id !== id);
     });
     return;
@@ -854,6 +895,263 @@ export async function removeActivityPerson(id: string): Promise<void> {
   }
   const { error } = await sb.from(umsaTable('activity_people')).delete().eq('id', id);
   if (error) throw new Error(error.message);
+}
+
+// ─── Activity performance evaluations ───────────────────────────────────────
+
+const EVALUATION_KINDS = new Set(['standard', 'idea', 'attendance', 'bonus']);
+
+async function localEvaluationSession(): Promise<SessionUser> {
+  const session = await getSession();
+  if (!session) throw new Error('برای دسترسی به ارزیابی‌ها وارد شوید.');
+  return session;
+}
+
+function localEvaluationMemberInScope(
+  profile: Profile,
+  activity: Activity,
+  member: Member,
+  state: DbState,
+): boolean {
+  if (!member.is_active) return false;
+  if (profile.role === 'super_admin' || profile.role === 'secretary') return true;
+  if (profile.role !== 'committee_head' || !sharesProfileCommittee(profile, activity)) return false;
+  return profile.member_id === member.id
+    || sharesProfileCommittee(profile, member)
+    || state.activity_people.some((person) => person.activity_id === activity.id && person.member_id === member.id);
+}
+
+function fullMemberName(member: Member): string {
+  return `${member.first_name} ${member.last_name}`.trim();
+}
+
+function normalizeActivityEvaluation(data: ActivityEvaluation): ActivityEvaluation {
+  return {
+    ...data,
+    criteria: (data.criteria ?? []).map((criterion) => ({
+      ...criterion,
+      max_score: Number(criterion.max_score),
+      sort_order: Number(criterion.sort_order),
+    })),
+    scores: (data.scores ?? []).map((score) => ({ ...score, score: Number(score.score) })),
+    top10: (data.top10 ?? []).map((entry) => ({
+      ...entry,
+      total_score: Number(entry.total_score),
+      rank: Number(entry.rank),
+    })),
+    own_total: Number(data.own_total ?? 0),
+    own_rank: data.own_rank == null ? null : Number(data.own_rank),
+    max_total: Number(data.max_total ?? 0),
+  };
+}
+
+/** Read the same privacy-scoped view exposed by umsa_get_evaluation. */
+export async function getActivityEvaluation(activityId: string): Promise<ActivityEvaluation> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.rpc('umsa_get_evaluation', { p_activity_id: activityId });
+    if (error) throw new Error(error.message);
+    return normalizeActivityEvaluation(data as ActivityEvaluation);
+  }
+
+  const { profile } = await localEvaluationSession();
+  const state = loadLocalState();
+  const activity = state.activities.find((item) => item.id === activityId);
+  if (!activity) throw new Error('فعالیت یافت نشد.');
+  if (profile.role === 'committee_head' && !sharesProfileCommittee(profile, activity)) {
+    throw new Error('شما به ارزیابی‌های این فعالیت دسترسی ندارید.');
+  }
+  const canManage = canManageEvaluation(profile, activity);
+  const activeMembers = state.members.filter((member) => member.is_active);
+  const eligibleMembers = activeMembers.filter((member) =>
+    profile.role !== 'committee_head' || localEvaluationMemberInScope(profile, activity, member, state));
+  const visibleMembers = profile.role === 'super_admin' || profile.role === 'secretary'
+    ? activeMembers
+    : profile.role === 'committee_head'
+      ? eligibleMembers
+      : [];
+  const visibleScores = state.evaluation_scores.filter((score) => {
+    if (score.activity_id !== activityId) return false;
+    if (score.member_id === profile.member_id) return true;
+    const member = state.members.find((item) => item.id === score.member_id);
+    return canManage && Boolean(member && localEvaluationMemberInScope(profile, activity, member, state));
+  }).map((score) => ({
+    ...score,
+    member_name: fullMemberName(state.members.find((member) => member.id === score.member_id) ?? {
+      first_name: '', last_name: '',
+    } as Member),
+  }));
+
+  const totals = new Map<string, number>();
+  for (const score of state.evaluation_scores) {
+    if (score.activity_id === activityId && eligibleMembers.some((member) => member.id === score.member_id)) {
+      totals.set(score.member_id, (totals.get(score.member_id) ?? 0) + Number(score.score || 0));
+    }
+  }
+  const ranked = eligibleMembers
+    .filter((member) => totals.has(member.id))
+    .map((member) => ({
+      member,
+      total: totals.get(member.id) ?? 0,
+    }))
+    .sort((a, b) => b.total - a.total
+      || a.member.first_name.localeCompare(b.member.first_name, 'fa')
+      || a.member.last_name.localeCompare(b.member.last_name, 'fa')
+      || a.member.id.localeCompare(b.member.id));
+  const top10 = ranked.slice(0, 10).map(({ member, total }, index) => ({
+    member_id: member.id,
+    member_name: fullMemberName(member),
+    total_score: total,
+    rank: index + 1,
+  }));
+  const ownScores = state.evaluation_scores.filter((score) =>
+    score.activity_id === activityId && score.member_id === profile.member_id);
+  const criteria = state.evaluation_criteria
+    .filter((criterion) => criterion.activity_id === activityId)
+    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'fa') || a.id.localeCompare(b.id));
+  const ownMember = state.members.find((member) => member.id === profile.member_id) ?? null;
+
+  return {
+    activity_id: activityId,
+    can_manage: canManage,
+    criteria,
+    members: visibleMembers.map((member) => ({ id: member.id, name: fullMemberName(member) })),
+    own_member: ownMember ? { id: ownMember.id, name: fullMemberName(ownMember) } : null,
+    scores: visibleScores,
+    top10,
+    own_total: evaluationTotal(ownScores),
+    own_rank: ranked.find((entry) => entry.member.id === profile.member_id)
+      ? ranked.findIndex((entry) => entry.member.id === profile.member_id) + 1
+      : null,
+    max_total: criteria.reduce((sum, criterion) => sum + Number(criterion.max_score), 0),
+  };
+}
+
+/** Replace one activity's criteria while retaining IDs of retained rows. */
+export async function saveEvaluationCriteria(
+  activityId: string,
+  criteria: EvaluationCriterionInput[],
+): Promise<void> {
+  const sb = getSupabase();
+  if (sb) {
+    const { error } = await sb.rpc('umsa_save_evaluation_criteria', {
+      p_activity_id: activityId,
+      p_criteria: criteria,
+    });
+    if (error) throw new Error(error.message);
+    return;
+  }
+
+  const { profile } = await localEvaluationSession();
+  const state = loadLocalState();
+  const activity = state.activities.find((item) => item.id === activityId);
+  if (!activity) throw new Error('فعالیت یافت نشد.');
+  if (!canManageEvaluation(profile, activity)) {
+    throw new Error('شما اجازه ویرایش معیارهای این فعالیت را ندارید.');
+  }
+  if (!Array.isArray(criteria) || criteria.length > 200) throw new Error('فهرست معیارها معتبر نیست.');
+  const seen = new Set<string>();
+  const now = new Date().toISOString();
+  const nextCriteria: EvaluationCriterion[] = [];
+  for (let index = 0; index < criteria.length; index++) {
+    const input = criteria[index];
+    if (!input || typeof input !== 'object') throw new Error('معیار معتبر نیست.');
+    const id = String(input.id ?? '').trim() || uid();
+    if (seen.has(id)) throw new Error('شناسه معیار تکراری است.');
+    seen.add(id);
+    const name = String(input.name ?? '').trim();
+    const maxScore = Number(input.max_score);
+    const sortOrder = Number(input.sort_order ?? index);
+    if (!name || name.length > 200) throw new Error('نام معیار معتبر نیست.');
+    if (!Number.isFinite(maxScore) || maxScore < 0 || maxScore > 100000) throw new Error('سقف امتیاز معتبر نیست.');
+    if (!EVALUATION_KINDS.has(input.kind)) throw new Error('نوع معیار معتبر نیست.');
+    if (!Number.isInteger(sortOrder) || sortOrder < 0) throw new Error('ترتیب معیار معتبر نیست.');
+    const existing = state.evaluation_criteria.find((criterion) => criterion.id === id);
+    if (existing && existing.activity_id !== activityId) throw new Error('معیار متعلق به فعالیت دیگری است.');
+    if (existing && state.evaluation_scores.some((score) => score.criterion_id === id && Number(score.score) > maxScore)) {
+      throw new Error('سقف جدید نمی‌تواند از امتیاز ثبت‌شده کمتر باشد.');
+    }
+    nextCriteria.push({
+      id,
+      activity_id: activityId,
+      name,
+      max_score: maxScore,
+      kind: input.kind,
+      sort_order: sortOrder,
+      created_by: existing?.created_by ?? profile.id,
+      updated_by: profile.id,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    });
+  }
+  nextCriteria.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'fa') || a.id.localeCompare(b.id));
+  const kept = new Set(nextCriteria.map((criterion) => criterion.id));
+  const nextState = loadLocalState();
+  nextState.evaluation_criteria = [
+    ...nextState.evaluation_criteria.filter((criterion) => criterion.activity_id !== activityId),
+    ...nextCriteria,
+  ];
+  nextState.evaluation_scores = nextState.evaluation_scores.filter((score) =>
+    score.activity_id !== activityId || kept.has(score.criterion_id));
+  saveLocalState(nextState);
+}
+
+/** Upsert or clear score cells. Validation happens before local state is saved. */
+export async function saveEvaluationScores(
+  activityId: string,
+  scores: EvaluationScoreInput[],
+): Promise<void> {
+  const sb = getSupabase();
+  if (sb) {
+    const { error } = await sb.rpc('umsa_save_evaluation_scores', {
+      p_activity_id: activityId,
+      p_scores: scores,
+    });
+    if (error) throw new Error(error.message);
+    return;
+  }
+
+  const { profile } = await localEvaluationSession();
+  const state = loadLocalState();
+  const activity = state.activities.find((item) => item.id === activityId);
+  if (!activity) throw new Error('فعالیت یافت نشد.');
+  if (!canManageEvaluation(profile, activity)) {
+    throw new Error('شما اجازه ثبت امتیاز برای این فعالیت را ندارید.');
+  }
+  if (!Array.isArray(scores) || scores.length > 5000) throw new Error('فهرست امتیازات معتبر نیست.');
+  const nextState = loadLocalState();
+  const now = new Date().toISOString();
+  for (const input of scores) {
+    if (!input || typeof input !== 'object') throw new Error('سطر امتیاز معتبر نیست.');
+    const criterion = state.evaluation_criteria.find((item) =>
+      item.id === input.criterion_id && item.activity_id === activityId);
+    const member = state.members.find((item) => item.id === input.member_id);
+    if (!criterion) throw new Error('معیار متعلق به این فعالیت نیست.');
+    if (!member || !localEvaluationMemberInScope(profile, activity, member, state)) {
+      throw new Error('عضو در محدوده ارزیابی شما نیست.');
+    }
+    const note = String(input.note ?? '');
+    if (note.length > 2000) throw new Error('توضیح امتیاز زیاد است.');
+    const existing = nextState.evaluation_scores.find((score) =>
+      score.activity_id === activityId && score.criterion_id === criterion.id && score.member_id === member.id);
+    if (input.score == null || (input.score as unknown) === '') {
+      if (existing) nextState.evaluation_scores = nextState.evaluation_scores.filter((score) => score.id !== existing.id);
+      continue;
+    }
+    const score = Number(input.score);
+    if (!Number.isFinite(score) || score < 0 || score > Number(criterion.max_score)) {
+      throw new Error(`امتیاز باید بین صفر و ${criterion.max_score} باشد.`);
+    }
+    if (existing) {
+      Object.assign(existing, { score, note, evaluated_by: profile.id, updated_at: now });
+    } else {
+      nextState.evaluation_scores.push({
+        id: uid(), activity_id: activityId, criterion_id: criterion.id, member_id: member.id,
+        score, note, evaluated_by: profile.id, created_at: now, updated_at: now,
+      });
+    }
+  }
+  saveLocalState(nextState);
 }
 
 // ─── Certificate templates ───────────────────────────────────────────────────
@@ -1432,7 +1730,11 @@ export async function importAll(state: DbState): Promise<void> {
   baseDataPromise = null;
   const sb = getSupabase();
   if (!sb) {
-    saveLocalState(state);
+    saveLocalState({
+      ...state,
+      evaluation_criteria: state.evaluation_criteria ?? [],
+      evaluation_scores: state.evaluation_scores ?? [],
+    });
     if (state.profiles.length === 0) localStorage.setItem(LOCAL_EMPTY_KEY, '1');
     else localStorage.removeItem(LOCAL_EMPTY_KEY);
     return;
@@ -1462,6 +1764,41 @@ export async function importAll(state: DbState): Promise<void> {
     });
     if (error) throw new Error(error.message);
   }
+
+  // Evaluation tables are RPC-only in the browser. Restore them through the
+  // same guarded operations as the UI, merging with current criteria instead
+  // of deleting criteria that are absent from an older backup file.
+  const importedCriteria = state.evaluation_criteria ?? [];
+  const importedScores = state.evaluation_scores ?? [];
+  const evaluationActivityIds = new Set<string>([
+    ...importedCriteria.map((criterion) => criterion.activity_id),
+    ...importedScores.map((score) => score.activity_id),
+  ]);
+  for (const activityId of evaluationActivityIds) {
+    const current = await getActivityEvaluation(activityId);
+    const criteriaById = new Map(current.criteria.map((criterion) => [criterion.id, criterion]));
+    for (const criterion of importedCriteria.filter((item) => item.activity_id === activityId)) {
+      criteriaById.set(criterion.id, criterion);
+    }
+    if (criteriaById.size > 0) {
+      await saveEvaluationCriteria(activityId, [...criteriaById.values()].map((criterion) => ({
+        id: criterion.id,
+        name: criterion.name,
+        max_score: Number(criterion.max_score),
+        kind: criterion.kind,
+        sort_order: Number(criterion.sort_order),
+      })));
+    }
+    const scores = importedScores.filter((score) => score.activity_id === activityId);
+    if (scores.length > 0) {
+      await saveEvaluationScores(activityId, scores.map((score) => ({
+        criterion_id: score.criterion_id,
+        member_id: score.member_id,
+        score: Number(score.score),
+        note: score.note ?? '',
+      })));
+    }
+  }
 }
 
 export async function seedBaseData(): Promise<void> {
@@ -1487,7 +1824,7 @@ export async function clearAllData(): Promise<void> {
   baseDataPromise = null;
   const sb = getSupabase();
   if (!sb) {
-    saveLocalState({ committees: [], members: [], activities: [], activity_people: [], templates: [], certificates: [], records: [], cards: [], profiles: [], card_requests: [], messages: [] });
+    saveLocalState({ committees: [], members: [], activities: [], activity_people: [], evaluation_criteria: [], evaluation_scores: [], templates: [], certificates: [], records: [], cards: [], profiles: [], card_requests: [], messages: [] });
     clearLocalPasswords();
     localStorage.removeItem(LOCAL_SESSION_KEY);
     localStorage.setItem(LOCAL_EMPTY_KEY, '1');
