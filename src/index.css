@@ -28,6 +28,19 @@ body {
   box-sizing: border-box;
 }
 
+/* Grid items default to min-width: auto. Long Persian/English content can
+   otherwise expand the whole mobile viewport instead of wrapping inside its
+   card. Keep nested tables scrollable without widening the page. */
+.grid > * {
+  min-width: 0;
+}
+
+#root {
+  min-height: 100vh;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
 button,
 input,
 textarea,
