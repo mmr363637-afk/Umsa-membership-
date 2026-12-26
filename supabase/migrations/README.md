@@ -27,6 +27,7 @@ to that project:
 | `20261226120000_umsa_english_names_and_section_cards.sql` | `20261226112427` | `20261226120000_umsa_english_names_and_section_cards` |
 | `20261226121000_umsa_career_evaluation_attendees.sql` | `20261226172613` | `20261226121000_umsa_career_evaluation_attendees` |
 | `20261226130000_umsa_member_directory_and_certificate_layout.sql` | `20261226172601` | `20261226130000_umsa_member_directory_and_certificate_layout` |
+| `20261226140000_umsa_committee_english_names.sql` | `20261226173727` | `20261226140000_umsa_committee_english_names` |
 
 For another existing project, inspect its migration history first and apply
 only missing migrations in the order above. Do not use a timestamp-only diff to

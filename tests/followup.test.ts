@@ -241,23 +241,47 @@ describe('follow-up membership, names, and evaluations', () => {
       .some((block) => block.text === '{{full_name}}')).toBe(true);
   });
 
-  it('upgrades legacy built-in committee labels without changing custom sections', async () => {
+  it('upgrades legacy committee names and English descriptions without changing custom sections', async () => {
     await seedDemoData();
     updateLocalState((current) => {
       const scora = current.committees.find((committee) => committee.name === 'SCORA')!;
       const scorp = current.committees.find((committee) => committee.name === 'SCORP')!;
       const scor = current.committees.find((committee) => committee.name === 'SCOR')!;
-      Object.assign(scora, { name_fa: 'حقوق بشر و صلح' });
-      Object.assign(scorp, { name_fa: 'پژوهش' });
-      Object.assign(scor, { name_fa: 'سلامت جنسی و باروری' });
-      current.committees.push({ ...scora, id: 'custom-committee', name: 'CUSTOM', name_fa: 'نام سفارشی' });
+      // SCORA already has the corrected Persian label but a stale English
+      // description; the other two rows exercise the original legacy state.
+      Object.assign(scora, {
+        name_fa: 'سلامت جنسی',
+        description: 'کمیته حقوق بشر و صلح (Standing Committee on Human Rights and Peace)',
+      });
+      Object.assign(scorp, {
+        name_fa: 'پژوهش',
+        description: 'کمیته پژوهش (Standing Committee on Research Exchange)',
+      });
+      Object.assign(scor, {
+        name_fa: 'سلامت جنسی و باروری',
+        description: 'کمیته سلامت جنسی و باروری (Standing Committee on Sexual and Reproductive Health)',
+      });
+      current.committees.push({
+        ...scora, id: 'custom-committee', name: 'CUSTOM', name_fa: 'نام سفارشی', description: 'توضیح سفارشی',
+      });
     });
 
     const loaded = loadLocalState();
-    expect(loaded.committees.find((committee) => committee.name === 'SCORA')?.name_fa).toBe('سلامت جنسی');
-    expect(loaded.committees.find((committee) => committee.name === 'SCORP')?.name_fa).toBe('صلح');
-    expect(loaded.committees.find((committee) => committee.name === 'SCOR')?.name_fa).toBe('پژوهش');
-    expect(loaded.committees.find((committee) => committee.id === 'custom-committee')?.name_fa).toBe('نام سفارشی');
+    expect(loaded.committees.find((committee) => committee.name === 'SCORA')).toMatchObject({
+      name_fa: 'سلامت جنسی',
+      description: 'کمیته سلامت جنسی (Standing Committee on Sexual and Reproductive Health)',
+    });
+    expect(loaded.committees.find((committee) => committee.name === 'SCORP')).toMatchObject({
+      name_fa: 'صلح',
+      description: 'کمیته صلح (Standing Committee on Human Rights and Peace)',
+    });
+    expect(loaded.committees.find((committee) => committee.name === 'SCOR')).toMatchObject({
+      name_fa: 'پژوهش',
+      description: 'کمیته پژوهش (Standing Committee on Research Exchange)',
+    });
+    expect(loaded.committees.find((committee) => committee.id === 'custom-committee')).toMatchObject({
+      name_fa: 'نام سفارشی', description: 'توضیح سفارشی',
+    });
   });
 
   it('keeps internal card lookups scoped while public QR verification stays available', async () => {
