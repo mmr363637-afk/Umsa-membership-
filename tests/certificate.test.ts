@@ -45,4 +45,33 @@ describe('certificate branding', () => {
       }
     }
   });
+
+  it('uses the editable English recipient and never falls back to Persian in English variables', () => {
+    const englishVars = {
+      ...vars,
+      first_name: 'مهدی',
+      last_name: 'محمد رحیمی',
+      full_name: 'مهدی محمد رحیمی',
+      first_name_en: 'Mahdi',
+      last_name_en: 'Mohammad Rahimi',
+      full_name_en: 'Mahdi Mohammad Rahimi',
+    };
+    expect(applyVariables('{{full_name_en}}', englishVars)).toBe('Mahdi Mohammad Rahimi');
+    expect(applyVariables('{{full_name_en}}', { ...englishVars, full_name_en: '' })).toBe('');
+    expect(applyVariables('{{full_name_en}}', { ...vars, full_name: 'Legacy Latin Name' })).toBe('Legacy Latin Name');
+  });
+
+  it('centers the recipient below the introduction without overlapping the body', () => {
+    for (const template of defaultTemplates()) {
+      const recipient = template.layout.blocks.find((block) => block.text === '{{full_name_en}}');
+      expect(recipient).toBeDefined();
+      expect(recipient).toMatchObject({ x: 3.3, y: 43.5, width: 84, align: 'center' });
+      expect(recipient!.y).toBeGreaterThan(37.5);
+      const firstBody = template.layout.blocks.find((block) => block.text.startsWith('has successfully')
+        || block.text.startsWith('This certificate is presented')
+        || block.text.startsWith('This certificate is proudly'));
+      const recipientBottom = recipient!.y + recipient!.font_size * recipient!.line_height / 1754 * 100;
+      expect(recipientBottom).toBeLessThan(firstBody!.y);
+    }
+  });
 });

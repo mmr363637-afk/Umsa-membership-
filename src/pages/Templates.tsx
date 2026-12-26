@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { FileBadge, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, toast } from '../components/ui';
 import { createTemplate, deleteTemplate, listTemplates, updateTemplate } from '../lib/db';
@@ -15,6 +15,9 @@ const SAMPLE_VARS: CertificateVariables = {
   first_name: 'Mahdi',
   last_name: 'Mohammad Rahimi',
   full_name: 'Mahdi Mohammad Rahimi',
+  first_name_en: 'Mahdi',
+  last_name_en: 'Mohammad Rahimi',
+  full_name_en: 'Mahdi Mohammad Rahimi',
   activity_title: 'Emergency Crash Cart & Resuscitation Preparedness Workshop',
   date: '23/06/2026',
   issue_date: '23/06/2026',
@@ -35,6 +38,63 @@ function newBlock(): TextBlock {
     font_size: 36, font_family: 'vazir', color: '#1d3557',
     bold: false, italic: false, align: 'right', line_height: 1.7,
   };
+}
+
+type NumericInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
+  value: number;
+  onValueChange: (value: number) => void;
+};
+
+/** A controlled numeric editor that permits clearing, zero and decimals. */
+function NumericInput({ value, onValueChange, ...props }: NumericInputProps) {
+  const [draft, setDraft] = useState(String(value));
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) setDraft(String(value));
+  }, [value]);
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setDraft(String(value));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    onValueChange(parsed);
+    setDraft(String(parsed));
+  };
+
+  return (
+    <Input
+      {...props}
+      type="number"
+      step="any"
+      value={draft}
+      onFocus={() => { focused.current = true; }}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setDraft(raw);
+        // Do not turn an empty input into zero. Valid keystrokes still update
+        // the live preview while the local string preserves decimals such as 1.5.
+        if (raw.trim() !== '') {
+          const parsed = Number(raw);
+          if (Number.isFinite(parsed)) onValueChange(parsed);
+        }
+      }}
+      onBlur={(event) => {
+        focused.current = false;
+        commit(event.target.value);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+    />
+  );
 }
 
 export default function Templates() {
@@ -303,16 +363,16 @@ export default function Templates() {
                       </div>
                       <div className="mt-3 grid grid-cols-3 gap-2">
                         <Field label="موقعیت X ٪">
-                          <Input type="number" min={0} max={100} value={b.x} onChange={(e) => updateBlock(b.id, { x: Number(e.target.value) })} />
+                          <NumericInput aria-label={`موقعیت X بلوک ${idx + 1}`} min={0} max={100} value={b.x} onValueChange={(x) => updateBlock(b.id, { x })} />
                         </Field>
                         <Field label="موقعیت Y ٪">
-                          <Input type="number" min={0} max={100} value={b.y} onChange={(e) => updateBlock(b.id, { y: Number(e.target.value) })} />
+                          <NumericInput aria-label={`موقعیت Y بلوک ${idx + 1}`} min={0} max={100} value={b.y} onValueChange={(y) => updateBlock(b.id, { y })} />
                         </Field>
                         <Field label="عرض ٪">
-                          <Input type="number" min={5} max={100} value={b.width} onChange={(e) => updateBlock(b.id, { width: Number(e.target.value) })} />
+                          <NumericInput aria-label={`عرض بلوک ${idx + 1}`} min={5} max={100} value={b.width} onValueChange={(width) => updateBlock(b.id, { width })} />
                         </Field>
                         <Field label="اندازه فونت">
-                          <Input type="number" min={10} max={200} value={b.font_size} onChange={(e) => updateBlock(b.id, { font_size: Number(e.target.value) })} />
+                          <NumericInput aria-label={`اندازه فونت بلوک ${idx + 1}`} min={10} max={200} value={b.font_size} onValueChange={(font_size) => updateBlock(b.id, { font_size })} />
                         </Field>
                         <Field label="فونت">
                           <Select value={b.font_family} onChange={(e) => updateBlock(b.id, { font_family: e.target.value })}>
@@ -365,6 +425,27 @@ export default function Templates() {
                   />
                   نمایش کد اعتبارسنجی
                 </label>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200 p-3">
+                <Field label="QR موقعیت X">
+                  <NumericInput aria-label="QR موقعیت X" min={0} max={100} value={form.layout.qr.x} onValueChange={(x) => setForm({ ...form, layout: { ...form.layout, qr: { ...form.layout.qr, x } } })} />
+                </Field>
+                <Field label="QR موقعیت Y">
+                  <NumericInput aria-label="QR موقعیت Y" min={0} max={100} value={form.layout.qr.y} onValueChange={(y) => setForm({ ...form, layout: { ...form.layout, qr: { ...form.layout.qr, y } } })} />
+                </Field>
+                <Field label="اندازه QR">
+                  <NumericInput aria-label="اندازه QR" min={1} max={50} value={form.layout.qr.size} onValueChange={(size) => setForm({ ...form, layout: { ...form.layout, qr: { ...form.layout.qr, size } } })} />
+                </Field>
+                <Field label="کد موقعیت X">
+                  <NumericInput aria-label="کد موقعیت X" min={0} max={100} value={form.layout.code.x} onValueChange={(x) => setForm({ ...form, layout: { ...form.layout, code: { ...form.layout.code, x } } })} />
+                </Field>
+                <Field label="کد موقعیت Y">
+                  <NumericInput aria-label="کد موقعیت Y" min={0} max={100} value={form.layout.code.y} onValueChange={(y) => setForm({ ...form, layout: { ...form.layout, code: { ...form.layout.code, y } } })} />
+                </Field>
+                <Field label="اندازه فونت کد">
+                  <NumericInput aria-label="اندازه فونت کد" min={8} max={100} value={form.layout.code.font_size} onValueChange={(font_size) => setForm({ ...form, layout: { ...form.layout, code: { ...form.layout.code, font_size } } })} />
+                </Field>
               </div>
 
               <div className="flex justify-end gap-2">

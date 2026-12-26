@@ -25,7 +25,7 @@ export default function Certificates() {
   const [voidTarget, setVoidTarget] = useState<Certificate | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Certificate | null>(null);
   const [editTarget, setEditTarget] = useState<Certificate | null>(null);
-  const [editForm, setEditForm] = useState({ person_name: '', letter_number: '', template_id: '', recipient_type: 'participant' as RecipientType, role: '', issue_date: '', status: 'issued' as 'issued' | 'void' });
+  const [editForm, setEditForm] = useState({ person_name: '', person_name_en: '', letter_number: '', template_id: '', recipient_type: 'participant' as RecipientType, role: '', issue_date: '', status: 'issued' as 'issued' | 'void' });
   const [typeFilter, setTypeFilter] = useState('');
   const directoryRef = useRef<{ members: Member[]; committees: Committee[]; activities: Activity[] } | null>(null);
 
@@ -75,11 +75,23 @@ export default function Certificates() {
     const act = acts.find((a) => a.id === cert.activity_id);
     const committee = committees.find((c) => c.id === act?.committee_id);
     const parts = cert.person_name.split(' ');
+    const memberEnglishName = [member?.first_name_en, member?.last_name_en]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .join(' ')
+      .trim();
+    const certificateEnglishName = cert.person_name_en?.trim()
+      || memberEnglishName
+      || (!/[\u0600-\u06FF]/.test(cert.person_name) ? cert.person_name : '');
+    const englishParts = certificateEnglishName.split(/\s+/).filter(Boolean);
+    const englishFirstName = englishParts.shift() ?? '';
     const secretarySignature = await getSecretarySignatureDataUrl();
     return {
       first_name: member?.first_name ?? parts[0] ?? '',
       last_name: member?.last_name ?? parts.slice(1).join(' ') ?? '',
       full_name: cert.person_name,
+      first_name_en: englishFirstName || member?.first_name_en || '',
+      last_name_en: englishParts.join(' ') || member?.last_name_en || '',
+      full_name_en: certificateEnglishName,
       activity_title: act?.title ?? '',
       date: act ? toJalali(act.date) : '',
       issue_date: cert.issue_date,
@@ -173,6 +185,7 @@ export default function Certificates() {
     setEditTarget(cert);
     setEditForm({
       person_name: cert.person_name,
+      person_name_en: cert.person_name_en ?? '',
       letter_number: cert.letter_number ?? '',
       template_id: cert.template_id ?? templates[0]?.id ?? '',
       recipient_type: cert.recipient_type,
@@ -197,6 +210,7 @@ export default function Certificates() {
       // The verification code is deliberately preserved on edit/reissue.
       await updateCertificate(editTarget.id, {
         person_name: editForm.person_name.trim(),
+        person_name_en: editForm.person_name_en.trim(),
         letter_number: editForm.letter_number.trim(),
         template_id: editForm.template_id,
         recipient_type: editForm.recipient_type,
@@ -305,7 +319,10 @@ export default function Certificates() {
                     <td className="px-4 py-3">
                       <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggleSelect(c.id)} className="h-4 w-4 accent-umsa-teal" />
                     </td>
-                    <td className="px-4 py-3 font-bold text-slate-800">{c.person_name}</td>
+                    <td className="px-4 py-3 font-bold text-slate-800">
+                      <div>{c.person_name}</div>
+                      {c.person_name_en && <div className="mt-0.5 text-xs font-normal text-slate-500" dir="ltr">{c.person_name_en}</div>}
+                    </td>
                     <td className="px-4 py-3 text-slate-600">{c.activity_id ? activities.get(c.activity_id) ?? '—' : '—'}</td>
                     <td className="px-4 py-3 text-slate-600">{RECIPIENT_TYPE_LABELS[c.recipient_type]}</td>
                     <td className="px-4 py-3 font-mono text-xs text-umsa-tealDark" dir="ltr">{c.code}</td>
@@ -350,6 +367,9 @@ export default function Certificates() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="نام گیرنده *">
             <Input value={editForm.person_name} onChange={(e) => setEditForm({ ...editForm, person_name: e.target.value })} />
+          </Field>
+          <Field label="نام انگلیسی گیرنده" hint="این مقدار در قالب‌های انگلیسی گواهی استفاده می‌شود.">
+            <Input dir="ltr" value={editForm.person_name_en} onChange={(e) => setEditForm({ ...editForm, person_name_en: e.target.value })} placeholder="Mahdi Mohammad Rahimi" />
           </Field>
           <Field label="شمارهٔ نامه *">
             <Input dir="ltr" value={editForm.letter_number} onChange={(e) => setEditForm({ ...editForm, letter_number: e.target.value })} placeholder="مثال: 49055" />

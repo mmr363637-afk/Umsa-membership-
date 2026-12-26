@@ -187,10 +187,17 @@ export default function ActivityDetail() {
           skipped++;
           continue;
         }
+        const linkedMember = members.find((member) => member.id === person.member_id);
+        const memberEnglishName = linkedMember
+          ? [linkedMember.first_name_en, linkedMember.last_name_en].filter(Boolean).join(' ').trim()
+          : '';
+        const englishName = memberEnglishName
+          || (!/[\u0600-\u06FF]/.test(person.person_name) ? person.person_name : '');
         await issueCertificate({
           activity_id: activity.id,
           member_id: person.member_id,
           person_name: person.person_name,
+          person_name_en: englishName,
           letter_number: issueForm.letter_numbers[pid].trim(),
           template_id: template.id,
           recipient_type: person.person_type,

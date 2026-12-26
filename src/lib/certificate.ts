@@ -14,6 +14,10 @@ export interface CertificateVariables {
   first_name: string;
   last_name: string;
   full_name: string;
+  /** Latin aliases are optional so older custom templates keep working. */
+  first_name_en?: string;
+  last_name_en?: string;
+  full_name_en?: string;
   activity_title: string;
   date: string;
   issue_date: string;
@@ -28,10 +32,28 @@ export interface CertificateVariables {
   secretary_signature?: string;
 }
 
+function containsPersian(value: string): boolean {
+  return /[\u0600-\u06FF]/.test(value);
+}
+
 export function applyVariables(text: string, vars: CertificateVariables): string {
-  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key) => {
-    const v = (vars as unknown as Record<string, string>)[key];
-    return v ?? '';
+  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key: string) => {
+    const values = vars as unknown as Record<string, string | undefined>;
+    const value = values[key];
+    if (value) return value;
+    // English templates must never silently fall back to a Persian recipient
+    // name. Older unlinked Latin certificates can still be rendered, while a
+    // missing English name remains visibly blank for the editor to complete.
+    if (key === 'full_name_en') {
+      return vars.full_name_en || (!containsPersian(vars.full_name) ? vars.full_name : '');
+    }
+    if (key === 'first_name_en') {
+      return vars.first_name_en || (!containsPersian(vars.first_name) ? vars.first_name : '');
+    }
+    if (key === 'last_name_en') {
+      return vars.last_name_en || (!containsPersian(vars.last_name) ? vars.last_name : '');
+    }
+    return value ?? '';
   });
 }
 

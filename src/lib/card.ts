@@ -47,6 +47,15 @@ export interface CardData {
   expiryDate: string; // ISO
 }
 
+/** Prefer the editable Latin name on the Latin-labelled card; retain old rows. */
+export function membershipCardDisplayName(member: Member): string {
+  const englishName = [member.first_name_en, member.last_name_en]
+    .filter((part): part is string => Boolean(part?.trim()))
+    .join(' ')
+    .trim();
+  return englishName || `${member.first_name} ${member.last_name}`.trim();
+}
+
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
@@ -196,6 +205,7 @@ function drawFooterLogo(
 
 export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
   await ensureFonts();
+  const fullName = membershipCardDisplayName(data.member);
   const canvas = document.createElement('canvas');
   canvas.width = CARD_W;
   canvas.height = CARD_H;
@@ -275,7 +285,7 @@ export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
   } else {
     ctx.fillStyle = brand.header;
     ctx.fillRect(270, 225, 360, 410);
-    const initials = `${data.member.first_name?.[0] ?? ''}${data.member.last_name?.[0] ?? ''}`;
+    const initials = fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('');
     drawFittedText(ctx, initials || 'UMSA', 450, 385, 230, 76, '900', FONT, 'center', hasPersian(initials) ? 'rtl' : 'ltr', '#FFFFFF');
   }
   ctx.restore();
@@ -288,7 +298,6 @@ export async function renderCard(data: CardData): Promise<HTMLCanvasElement> {
   drawBadge(ctx, 90, 590, data.member.position || 'MEMBER', brand.header);
   drawBadge(ctx, 810, 590, code, brand.header);
 
-  const fullName = `${data.member.first_name} ${data.member.last_name}`.trim();
   drawFittedText(
     ctx,
     fullName.toUpperCase(),

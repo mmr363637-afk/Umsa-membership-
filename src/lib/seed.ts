@@ -51,7 +51,9 @@ export function defaultTemplates(): CertificateTemplate[] {
     block({ text: 'CERTIFICATE', x: 7, y: 19.5, width: 50, font_size: 124, font_family: 'serif', bold: true, color: green, align: 'left' }),
     block({ text: 'O F   P A R T I C I P A T I O N', x: 7, y: 28.2, width: 55, font_size: 60, font_family: 'sans', color: green, align: 'left' }),
     block({ text: 'This is to certify that :', x: 7, y: 35.5, width: 50, font_size: 42, font_family: 'sans', color: green, align: 'left' }),
-    block({ text: '{{full_name}}', x: 7, y: 37.5, width: 65, font_size: 112, font_family: 'script', color: blue, align: 'left' }),
+    // Center the recipient across the same body column as the certificate
+    // text and leave enough vertical space below the introductory line.
+    block({ text: '{{full_name_en}}', x: 3.3, y: 43.5, width: 84, font_size: 96, font_family: 'script', color: blue, align: 'center', line_height: 1.25 }),
     ...body,
     ...(type === 'instructor' ? [] : secretaryBlocks()),
     ...deputyBlocks(type === 'instructor'),
@@ -120,6 +122,21 @@ const DEMO_MEMBERS: Array<[string, string, string, string, string, string]> = [
   ['نگار', 'شریفی', '۱۴۰۴۱۲۳۴', 'UMSA-012', '۱۴۰۴', 'عضو کمیته SPARKS'],
 ];
 
+const DEMO_ENGLISH_NAMES: Array<[string, string]> = [
+  ['Mahdi', 'Mohammad Rahimi'],
+  ['Monireh', 'Khodai'],
+  ['Ali', 'Rezaei'],
+  ['Sara', 'Ahmadi'],
+  ['Reza', 'Karimi'],
+  ['Fatemeh', 'Mousavi'],
+  ['Hossein', 'Nazari'],
+  ['Zahra', 'Hosseini'],
+  ['Amir', 'Sadeghi'],
+  ['Maryam', 'Jafari'],
+  ['Davoud', 'Azizi'],
+  ['Negar', 'Sharif'],
+];
+
 export function buildSeedState(): DbState {
   const now = new Date().toISOString();
   const committees = DEMO_COMMITTEES.map((c) => ({
@@ -133,6 +150,8 @@ export function buildSeedState(): DbState {
     id: uid(),
     first_name,
     last_name,
+    first_name_en: DEMO_ENGLISH_NAMES[i]?.[0] ?? '',
+    last_name_en: DEMO_ENGLISH_NAMES[i]?.[1] ?? '',
     student_number,
     membership_number,
     entry_year,
@@ -212,6 +231,7 @@ export function buildSeedState(): DbState {
       activity_id: activities[0].id,
       member_id: members[1].id,
       person_name: 'منیره خدایی',
+      person_name_en: 'Monireh Khodai',
       template_id: templates[0].id,
       recipient_type: 'participant' as const,
       role: 'شرکت‌کننده',
@@ -227,6 +247,7 @@ export function buildSeedState(): DbState {
       activity_id: activities[1].id,
       member_id: members[0].id,
       person_name: 'مهدی محمد رحیمی',
+      person_name_en: 'Mahdi Mohammad Rahimi',
       template_id: templates[1].id,
       recipient_type: 'executive' as const,
       role: 'عوامل اجرایی',
@@ -242,6 +263,7 @@ export function buildSeedState(): DbState {
       activity_id: activities[2].id,
       member_id: null,
       person_name: 'Dr. Parivash Karimi',
+      person_name_en: 'Dr. Parivash Karimi',
       template_id: templates[2].id,
       recipient_type: 'instructor' as const,
       role: 'مدرس',
@@ -262,9 +284,10 @@ export function buildSeedState(): DbState {
     created_at: now,
   }));
 
-  const cards = members.slice(0, 5).map((m) => ({
+  const cards = members.slice(0, 5).map((m, i) => ({
     id: uid(),
     member_id: m.id,
+    committee_id: committees[i % committees.length].id,
     code: genCode('CARD'),
     expiry_date: '2027-12-29',
     issued_at: now,

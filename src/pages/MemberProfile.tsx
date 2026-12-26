@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowRight, Award, CalendarDays, CreditCard, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, toast } from '../components/ui';
-import { addRecord, createCardRequest, deleteRecord, getMember, issueCard, listActivities, listActivityPeople, listCertificates, listCommittees, listRecords, updateMember, updateOwnMember } from '../lib/db';
-import type { Activity, Certificate, Committee, Member, MemberRecord } from '../lib/types';
+import { addRecord, createCardRequest, deleteRecord, getMember, listActivities, listActivityPeople, listCards, listCertificates, listCommittees, listRecords, updateMember, updateOwnMember } from '../lib/db';
+import type { Activity, Certificate, Committee, Member, MemberRecord, MembershipCard } from '../lib/types';
 import { RECIPIENT_TYPE_LABELS as RTL } from '../lib/types';
-import { isoDateLocal, toFaDigits, toJalali, todayIso } from '../lib/utils';
+import { toFaDigits, toJalali, todayIso } from '../lib/utils';
 import { useAuthStore } from '../store/authStore';
 import { canManageMember, canViewMember, committeeIdsOf, isOwnMemberProfile } from '../lib/permissions';
 import { uploadImage } from '../lib/storage';
@@ -16,6 +16,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
   const { profile, setProfile } = useAuthStore();
   const [member, setMember] = useState<Member | null>(null);
   const [memberCommittees, setMemberCommittees] = useState<Committee[]>([]);
+  const [memberCards, setMemberCards] = useState<MembershipCard[]>([]);
   const [records, setRecords] = useState<MemberRecord[]>([]);
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -23,16 +24,16 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordForm, setRecordForm] = useState({ type: 'participant' as MemberRecord['type'], note: '', date: '' });
   const [saving, setSaving] = useState(false);
-  const [cardBusy, setCardBusy] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState('');
   const [editForm, setEditForm] = useState({
-    first_name: '', last_name: '', student_number: '', entry_year: '',
+    first_name: '', last_name: '', first_name_en: '', last_name_en: '', student_number: '', entry_year: '',
     phone: '', email: '', bio: '',
   });
   const [requestOpen, setRequestOpen] = useState(false);
+  const [requestCommitteeId, setRequestCommitteeId] = useState('');
   const [requestNote, setRequestNote] = useState('');
   const [requestSaving, setRequestSaving] = useState(false);
   // Viewing a linked own profile does not grant committee-head management
@@ -47,12 +48,13 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
     if (!id) return;
     if (showSpinner) setLoading(true);
     try {
-      const [m, committees, recs, certs, acts] = await Promise.all([
+      const [m, committees, recs, certs, acts, cards] = await Promise.all([
         getMember(id),
         listCommittees(),
         listRecords(id),
         listCertificates(),
         listActivities(),
+        listCards(),
       ]);
       const people = (await Promise.all(acts.map((a) => listActivityPeople(a.id)))).flat();
       const linkedRecords: MemberRecord[] = people
@@ -73,6 +75,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
       if (!m || !canViewMember(profile, m)) {
         setMember(null);
         setMemberCommittees([]);
+        setMemberCards([]);
         setRecords([]);
         setCertificates([]);
         setActivities([]);
@@ -82,6 +85,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
       setMemberCommittees(committeeIdsOf(m)
         .map((committeeId) => committees.find((committee) => committee.id === committeeId))
         .filter((committee): committee is Committee => Boolean(committee)));
+      setMemberCards(cards.filter((card) => card.member_id === id));
       setRecords(mergedRecords);
       setCertificates(certs.filter((c) => c.member_id === id));
       setActivities(acts);
@@ -118,21 +122,6 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
     }
   };
 
-  const issueCardForMember = async () => {
-    if (!canManage) return;
-    setCardBusy(true);
-    try {
-      const expiry = new Date();
-      expiry.setFullYear(expiry.getFullYear() + 1);
-      await issueCard(member.id, isoDateLocal(expiry));
-      toast('کارت عضویت صادر شد');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'خطا در صدور کارت', 'error');
-    } finally {
-      setCardBusy(false);
-    }
-  };
-
   const toggleActive = async () => {
     if (!canManage) return;
     try {
@@ -150,6 +139,8 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
     setEditForm({
       first_name: member.first_name,
       last_name: member.last_name,
+      first_name_en: member.first_name_en ?? '',
+      last_name_en: member.last_name_en ?? '',
       student_number: member.student_number,
       entry_year: member.entry_year,
       phone: member.phone,
@@ -169,6 +160,8 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
       const patchWithoutAvatar = {
         first_name: editForm.first_name.trim(),
         last_name: editForm.last_name.trim(),
+        first_name_en: editForm.first_name_en.trim(),
+        last_name_en: editForm.last_name_en.trim(),
         student_number: editForm.student_number.trim(),
         entry_year: editForm.entry_year.trim(),
         phone: editForm.phone.trim(),
@@ -202,14 +195,31 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
     }
   };
 
+  const sectionHasActiveCard = (committeeId: string) => memberCards.some((card) =>
+    card.committee_id === committeeId && card.status === 'active');
+  const availableRequestSections = memberCommittees.filter((committee) => !sectionHasActiveCard(committee.id));
+  const openCardRequest = () => {
+    setRequestCommitteeId(availableRequestSections[0]?.id ?? memberCommittees[0]?.id ?? '');
+    setRequestOpen(true);
+  };
+
   const submitCardRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOwnProfile) return;
+    if (memberCommittees.length > 0 && !requestCommitteeId) {
+      toast('کمیته، کارگروه یا نشریهٔ موردنظر را انتخاب کنید', 'error');
+      return;
+    }
     setRequestSaving(true);
     try {
-      await createCardRequest({ member_id: member.id, note: requestNote });
+      await createCardRequest({
+        member_id: member.id,
+        committee_id: memberCommittees.length > 0 ? requestCommitteeId : null,
+        note: requestNote,
+      });
       toast('درخواست کارت عضویت ثبت شد و برای بررسی مدیر ارسال شد.');
       setRequestOpen(false);
+      setRequestCommitteeId('');
       setRequestNote('');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'خطا در ثبت درخواست', 'error');
@@ -231,6 +241,9 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-black text-umsa-navy">{member.first_name} {member.last_name}</h1>
+              {(member.first_name_en || member.last_name_en) && (
+                <span className="text-sm font-medium text-slate-500" dir="ltr">{`${member.first_name_en ?? ''} ${member.last_name_en ?? ''}`.trim()}</span>
+              )}
               <Badge color={member.is_active ? '#059669' : '#94a3b8'}>{member.is_active ? 'فعال' : 'غیرفعال'}</Badge>
               {memberCommittees.map((committee) => (
                 <Badge key={committee.id} color={committee.color}>{committee.name} — {committee.name_fa}</Badge>
@@ -253,7 +266,7 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
           {isOwnProfile && (
             <div className="flex flex-col gap-2">
               <Button variant="secondary" size="sm" onClick={openEditor}><Pencil className="h-4 w-4" /> ویرایش اطلاعات</Button>
-              <Button variant="secondary" size="sm" onClick={() => setRequestOpen(true)}><CreditCard className="h-4 w-4" /> درخواست کارت عضویت</Button>
+              <Button variant="secondary" size="sm" onClick={openCardRequest}><CreditCard className="h-4 w-4" /> درخواست کارت عضویت</Button>
               <Link to="/messages"><Button variant="ghost" size="sm">پیام با مدیر انجمن</Button></Link>
             </div>
           )}
@@ -262,9 +275,11 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
               <Button variant="secondary" size="sm" onClick={toggleActive}>
                 {member.is_active ? 'غیرفعال کردن' : 'فعال کردن'}
               </Button>
-              <Button variant="secondary" size="sm" onClick={issueCardForMember} loading={cardBusy}>
-                <CreditCard className="h-4 w-4" /> صدور کارت عضویت
-              </Button>
+              <Link to={`/cards?member=${member.id}`}>
+                <Button variant="secondary" size="sm">
+                  <CreditCard className="h-4 w-4" /> صدور کارت برای هر بخش
+                </Button>
+              </Link>
             </div>
           )}
         </div>
@@ -389,6 +404,8 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="نام *"><Input required value={editForm.first_name} onChange={(e) => setEditForm({ ...editForm, first_name: e.target.value })} /></Field>
             <Field label="نام خانوادگی *"><Input required value={editForm.last_name} onChange={(e) => setEditForm({ ...editForm, last_name: e.target.value })} /></Field>
+            <Field label="نام انگلیسی" hint="برای گواهی انگلیسی"><Input dir="ltr" value={editForm.first_name_en} onChange={(e) => setEditForm({ ...editForm, first_name_en: e.target.value })} placeholder="Mahdi" /></Field>
+            <Field label="نام خانوادگی انگلیسی" hint="برای گواهی انگلیسی"><Input dir="ltr" value={editForm.last_name_en} onChange={(e) => setEditForm({ ...editForm, last_name_en: e.target.value })} placeholder="Mohammad Rahimi" /></Field>
             <Field label="شماره دانشجویی *"><Input required dir="ltr" value={editForm.student_number} onChange={(e) => setEditForm({ ...editForm, student_number: e.target.value })} /></Field>
             <Field label="سال ورود"><Input dir="ltr" value={editForm.entry_year} onChange={(e) => setEditForm({ ...editForm, entry_year: e.target.value })} /></Field>
             <Field label="شماره تماس"><Input dir="ltr" value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} /></Field>
@@ -407,12 +424,36 @@ export default function MemberProfile({ memberId }: { memberId?: string }) {
           <p className="text-sm leading-7 text-slate-600">
             درخواست شما پس از بررسی مدیر با وضعیت «در انتظار»، «تأییدشده» یا «ردشده» ثبت می‌شود. برای پیگیری می‌توانید از بخش پیام‌ها با مدیر گفت‌وگو کنید.
           </p>
+          <Field
+            label="کمیته / کارگروه / نشریه *"
+            hint="هر بخش کارت مستقل خود را دارد؛ بخش‌های دارای کارت فعال غیرفعال هستند."
+          >
+            <Select
+              required={memberCommittees.length > 0}
+              value={requestCommitteeId}
+              onChange={(event) => setRequestCommitteeId(event.target.value)}
+            >
+              {memberCommittees.length === 0 && <option value="">کارت عمومی</option>}
+              {memberCommittees.map((committee) => (
+                <option
+                  key={committee.id}
+                  value={committee.id}
+                  disabled={sectionHasActiveCard(committee.id)}
+                >
+                  {committee.name} — {committee.name_fa}{sectionHasActiveCard(committee.id) ? ' (کارت فعال دارد)' : ''}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {memberCommittees.length > 0 && availableRequestSections.length === 0 && (
+            <p className="text-sm text-amber-700">برای همه بخش‌های شما کارت فعال وجود دارد.</p>
+          )}
           <Field label="توضیح برای مدیر (اختیاری)">
             <Textarea maxLength={1000} value={requestNote} onChange={(e) => setRequestNote(e.target.value)} placeholder="مثال: برای شرکت در برنامه‌ی بعدی به کارت نیاز دارم" />
           </Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setRequestOpen(false)}>انصراف</Button>
-            <Button type="submit" loading={requestSaving}>ثبت درخواست</Button>
+            <Button type="submit" loading={requestSaving} disabled={memberCommittees.length > 0 && availableRequestSections.length === 0}>ثبت درخواست</Button>
           </div>
         </form>
       </Modal>

@@ -30,3 +30,14 @@ only missing migrations in the order above. Do not use a timestamp-only diff to
 decide whether the connector already applied one of these SQL files: the remote
 version and name are both recorded above. For a new project, use `schema.sql`
 instead of replaying the historical sequence.
+
+## Pending follow-up migrations
+
+The two files below are new source migrations for the five requested follow-up
+fixes. They are **not** recorded as applied to the current remote project yet;
+inspect its history and apply them only when deployment is authorized:
+
+1. `20261226120000_umsa_english_names_and_section_cards.sql`
+2. `20261226121000_umsa_career_evaluation_attendees.sql`
+
+`schema.sql` already includes their final definitions for fresh installations.
